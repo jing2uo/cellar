@@ -547,6 +547,8 @@ func or(s, def string) string {
 func cmdEdit(args []string) error {
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
 	noApply := fs.Bool("no-apply", false, "only write cellar.toml")
+	from := fs.String("from", "", "take the new cellar.toml from a file (- reads stdin) instead of an editor")
+	fs.BoolVar(&jsonLines, "json-lines", false, "apply's progress as JSON lines")
 	pos, _, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -554,6 +556,9 @@ func cmdEdit(args []string) error {
 	p, _, err := prefixArg(pos)
 	if err != nil {
 		return err
+	}
+	if *from != "" {
+		return editFrom(p, *from, *noApply)
 	}
 	editor := or(os.Getenv("VISUAL"), or(os.Getenv("EDITOR"), "vi"))
 	tmp, err := os.CreateTemp("", "cellar-*.toml")
@@ -597,6 +602,41 @@ func cmdEdit(args []string) error {
 	}
 	_, err = applyNow(p)
 	return err
+}
+
+// editFrom is `edit --from`: the GUI's "Edit cellar.toml" saved, without
+// an editor. As in the editor, a file that does not load (or changes a
+// package's runner) is not saved; saved, it applies.
+func editFrom(p *store.Prefix, path string, noApply bool) error {
+	in := io.Reader(os.Stdin)
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		in = f
+	}
+	text, err := io.ReadAll(in)
+	if err != nil {
+		return err
+	}
+	if err := appmgr.SaveConfig(selfBin(), p, string(text)); err != nil {
+		return err
+	}
+	var pl *reconcile.Plan
+	if !noApply {
+		if pl, err = applyNow(p); err != nil {
+			return err
+		}
+	}
+	out := map[string]any{"config": p.Config, "plan": pl}
+	if jsonLines {
+		line(map[string]any{"result": out})
+	} else if jsonOut {
+		emit(out)
+	}
+	return nil
 }
 
 // cmdAbout prints the version and the system, as the GUI's General tab

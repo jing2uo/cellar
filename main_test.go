@@ -27,7 +27,7 @@ func TestMain(m *testing.M) {
 // fakeWine is a runner that records its calls; wineboot makes the prefix's
 // skeleton, as far as apply looks.
 const fakeWine = `#!/bin/sh
-echo "$*" >>"$CELLAR_TEST_CALLS"
+printf '%s\n' "$*" >>"$CELLAR_TEST_CALLS"
 case "$1" in
 --version) echo wine-9.0-fake ;;
 wineboot)
@@ -119,28 +119,59 @@ func parseLines(t *testing.T, out string) []map[string]json.RawMessage {
 	return ls
 }
 
+// initPrefix makes the prefix as the package's first launch leaves it,
+// with the fake runner's Wine recorded (wine: the version, "" for none).
+func (p *pkg) initPrefix(wine string) {
+	p.t.Helper()
+	pfx := filepath.Join(p.data, "pfx")
+	for _, d := range []string{"dosdevices", "drive_c/windows/Fonts", "drive_c/Program Files/Player"} {
+		os.MkdirAll(filepath.Join(pfx, d), 0o755)
+	}
+	os.Symlink("../drive_c", filepath.Join(pfx, "dosdevices/c:"))
+	os.WriteFile(filepath.Join(pfx, "system.reg"), nil, 0o644)
+	os.WriteFile(filepath.Join(pfx, "user.reg"), nil, 0o644)
+	if wine != "" {
+		rn := filepath.Join(filepath.Dir(p.home), "wine")
+		st := &store.State{Runner: rn, Wine: wine}
+		if err := (&store.Prefix{Dir: p.data}).SaveState(st); err != nil {
+			p.t.Fatal(err)
+		}
+	}
+	// The package's cellar.toml is copied in on first sight.
+	if _, _, code := p.cellar("", "config", "--json"); code != 0 {
+		p.t.Fatal("config")
+	}
+}
+
 func TestOutsideRun(t *testing.T) {
 	p := newPkg(t, playerToml)
-	for _, args := range [][]string{{"run"}, {"run", "player"}, {"run", "--exe", `C:\Program Files\Player\player.exe`}} {
+	p.initPrefix("")
+	pfx := filepath.Join(p.data, "pfx")
+	for _, args := range [][]string{{"run"}, {"run", "player"}, {"run", "--exe", `C:\Program Files\Player\player.exe`},
+		{"run", "--exe", `c:/program files/player/PLAYER.EXE`}, {"run", "--exe", filepath.Join(pfx, "drive_c/Program Files/Player/player.exe")}} {
 		if _, errOut, code := p.cellar("", args...); code == 0 || !strings.Contains(errOut, "own launcher") {
 			t.Errorf("%q: exit %d, %s", args, code, errOut)
 		}
 	}
-	if strings.Contains(p.wineCalls(), "player") {
+	if strings.Contains(p.wineCalls(), "player.exe") {
 		t.Fatalf("the app ran: %s", p.wineCalls())
 	}
-	// A Wine tool runs from here (applying first, the installer left out).
-	if _, errOut, code := p.cellar("", "run", "--exe", "winecfg"); code != 0 {
-		t.Fatalf("run --exe winecfg: exit %d\n%s", code, errOut)
+	// A Wine tool and another program in C: run from here (applying first,
+	// the installer left out).
+	for _, exe := range []string{"winecfg", `C:\Program Files\Player\uninstall.exe`} {
+		if _, errOut, code := p.cellar("", "run", "--exe", exe); code != 0 {
+			t.Fatalf("run --exe %s: exit %d\n%s", exe, code, errOut)
+		}
 	}
 	calls := p.wineCalls()
-	if !strings.Contains(calls, "wineboot -i") || !strings.Contains(calls, "winecfg") || strings.Contains(calls, "player-setup") {
+	if !strings.Contains(calls, "winecfg") || !strings.Contains(calls, `uninstall.exe`) || strings.Contains(calls, "player-setup") || strings.Contains(calls, "wineboot") {
 		t.Errorf("wine calls:\n%s", calls)
 	}
 }
 
 func TestOutsideApplyJSONLines(t *testing.T) {
 	p := newPkg(t, playerToml)
+	p.initPrefix("")
 	out, errOut, code := p.cellar("", "apply", "--json-lines")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
@@ -289,6 +320,61 @@ func TestSettingsJSON(t *testing.T) {
 	lb, _ := json.Marshal(ls[len(ls)-1])
 	if json.Unmarshal(lb, &last) != nil || last.Result.Settings.DPI != 120 || last.Result.Plan.Prefix != pkgID || len(ls) < 2 {
 		t.Errorf("lines:\n%s", out)
+	}
+}
+
+// What is not about the package's prefix is refused from outside.
+func TestOutsideRefused(t *testing.T) {
+	p := newPkg(t, playerToml)
+	for _, args := range [][]string{{"new", "x"}, {"create", "x"}, {"import", "bottles", "--list"}, {"import", "cellar", "--list"},
+		{"runner", "install", "kron4ek"}, {"runner", "rm", "x"}, {"rm", "--yes", "x"}, {"desktop"}} {
+		_, errOut, code := p.cellar("", args...)
+		if code == 0 || errOut == "" {
+			t.Errorf("%q: exit %d", args, code)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(p.data, "prefixes")); err == nil {
+		t.Error("a prefix made in the package's data")
+	}
+	// runner list is only a look.
+	if _, errOut, code := p.cellar("", "runner", "list", "--json"); code != 0 {
+		t.Errorf("runner list: %s", errOut)
+	}
+}
+
+func TestEditFrom(t *testing.T) {
+	p := newPkg(t, playerToml)
+	p.initPrefix("")
+	conf := filepath.Join(p.data, "cellar.toml")
+	old, _ := os.ReadFile(conf)
+	text := "dpi = 144\n" + string(old)
+	out, errOut, code := p.cellar(text, "edit", "--from", "-", "--no-apply", "--json")
+	var res struct {
+		Config string          `json:"config"`
+		Plan   json.RawMessage `json:"plan"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &res) != nil || res.Config != conf || string(res.Plan) != "null" {
+		t.Fatalf("exit %d: %s %s", code, out, errOut)
+	}
+	if b, _ := os.ReadFile(conf); string(b) != text {
+		t.Errorf("saved:\n%s", b)
+	}
+	// Not saved: a file that does not load, a runner changed.
+	for _, bad := range []string{"dpi = [\n", strings.Replace(text, "runner = ", "runner = \"system\"\n#", 1)} {
+		if _, _, code := p.cellar(bad, "edit", "--from", "-", "--no-apply"); code == 0 {
+			t.Errorf("saved %q", bad)
+		}
+		if b, _ := os.ReadFile(conf); string(b) != text {
+			t.Errorf("changed:\n%s", b)
+		}
+	}
+	// Saved and applied, with its progress.
+	path := filepath.Join(t.TempDir(), "new.toml")
+	os.WriteFile(path, []byte(strings.Replace(text, "dpi = 144", "dpi = 120", 1)), 0o644)
+	out, errOut, code = p.cellar("", "edit", "--from", path, "--json-lines")
+	ls := parseLines(t, out)
+	if code != 0 || len(ls) < 2 || ls[len(ls)-1]["result"] == nil || !strings.Contains(out, "LogPixels") {
+		t.Errorf("apply: exit %d\n%s\n%s", code, out, errOut)
 	}
 }
 

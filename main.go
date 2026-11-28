@@ -42,7 +42,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar inspect <prefix>            effective config, defaults merged in
   cellar plan <prefix> [--force]     what apply would change
   cellar apply <prefix> [--force] [--kill]   --kill: end what runs in it first, if a step needs that
-  cellar edit <prefix>               edit cellar.toml in $EDITOR, then apply
+  cellar edit <prefix> [--from F]    edit cellar.toml in $EDITOR (--from: a file, - stdin), then apply
   cellar revert <prefix>             undo cellar.toml edits made since the last apply
   cellar run <prefix>[/<app>] [--exe X] [--trace +chan] [-- args]
                                      --exe: a program in C:, a host path (an installer, .msi
@@ -263,6 +263,9 @@ func open(pos []string) (*store.Prefix, *config.Config, string, error) {
 }
 
 func cmdNew(args []string) error {
+	if err := errNotPackage("new"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	rn := fs.String("runner", "", "runner (default: system Wine, else newest download)")
 	loc := fs.String("locale", "", "Windows region (zh_CN, ja_JP...; default: the host's)")
@@ -350,6 +353,9 @@ func cmdNew(args []string) error {
 }
 
 func cmdRm(args []string) error {
+	if err := errNotPackage("rm"); err != nil {
+		return err
+	}
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "do not ask")
 	pos, _, err := parse(fs, args)
@@ -637,20 +643,38 @@ func showPlan(pl *reconcile.Plan) {
 
 // errOutsideRun refuses a package's apps from outside the package.
 var errOutsideRun = errors.New("start the app from its own launcher: it runs in its own sandbox, with its own permissions; " +
-	"from here, run --exe takes a Wine tool (winecfg, regedit, control, explorer...) or a program by its path on this system")
+	"from here, run --exe takes other programs: a Wine tool (winecfg, regedit...), another program in C: (an uninstaller), or one on this system")
 
-// outsideExe tells what `run --exe` may start from outside a package: a
-// Wine tool, or a program from this system (an installer the user picked).
-// The package's programs in C: run from the package.
-func outsideExe(exe string) bool {
-	if filepath.IsAbs(exe) {
-		return true
+// errNoPrefixYet: from outside, wine is not what makes a package's prefix.
+var errNoPrefixYet = errors.New("the app has not set up its prefix yet: start it once from its launcher")
+
+// outsideApp tells whether exe is one of the package's apps (its default
+// one among them), which run from the package, in its sandbox, not from
+// outside it. exe as `run --exe` takes it: a Windows path, or a host path
+// into the prefix.
+func outsideApp(p *store.Prefix, c *config.Config, exe string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "/", `\`)) }
+	win := exe
+	for _, root := range []string{filepath.Join(p.Pfx, "drive_c"), filepath.Join(p.Pfx, "dosdevices", "c:")} {
+		if rest, ok := strings.CutPrefix(filepath.Clean(exe), root+"/"); ok {
+			win = `C:\` + rest
+		}
 	}
-	switch strings.TrimSuffix(strings.ToLower(exe), ".exe") {
-	case "winecfg", "regedit", "control", "explorer", "taskmgr", "uninstaller", "cmd", "notepad", "wineconsole", "winefile", "oleview":
-		return true
+	for _, a := range c.Apps {
+		if norm(a.Exe) == norm(win) {
+			return true
+		}
 	}
 	return false
+}
+
+// errNotPackage refuses, from outside a package, what is not about its
+// prefix: it would land in the package's data directory.
+func errNotPackage(cmd string) error {
+	if !store.External() {
+		return nil
+	}
+	return fmt.Errorf("cellar %s is not for a package's prefix (CELLAR_PACKAGE is set): run it in cellar itself", cmd)
 }
 
 func cmdRun(args []string) error {
@@ -661,12 +685,18 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	if store.External() && !outsideExe(*exe) {
+	if store.External() && *exe == "" {
 		return errOutsideRun
 	}
 	p, c, app, err := open(pos)
 	if err != nil {
 		return err
+	}
+	if p.External && outsideApp(p, c, *exe) {
+		return errOutsideRun
+	}
+	if p.External && !p.Initialized() {
+		return errNoPrefixYet
 	}
 	st, err := p.State()
 	if err != nil {
@@ -824,6 +854,11 @@ func cmdRunner(args []string) error {
 	if err != nil {
 		return err
 	}
+	if args[0] == "install" || args[0] == "rm" {
+		if err := errNotPackage("runner " + args[0]); err != nil {
+			return err
+		}
+	}
 	switch args[0] {
 	case "list":
 		infos := runner.Infos()
@@ -904,6 +939,9 @@ func cmdRunner(args []string) error {
 }
 
 func cmdImport(args []string) error {
+	if err := errNotPackage("import"); err != nil {
+		return err
+	}
 	usage := errors.New("usage: cellar import bottles|cellar [--list] [--dir D] [--as N] [<name>...]")
 	if len(args) == 0 {
 		return usage
