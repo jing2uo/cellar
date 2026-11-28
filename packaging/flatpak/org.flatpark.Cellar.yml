@@ -27,14 +27,23 @@ finish-args:
   - --filesystem=xdg-desktop:create
   # Menu launchers for apps (cellar desktop / the GUI's launcher button).
   - --filesystem=xdg-data/applications:create
-  # Read-only, to import bottles from the Bottles Flatpak.
+  # Read-only, to import bottles from the Bottles Flatpak (kept read-only
+  # under the ~/.var/app below: the narrower path's mode wins).
   - --filesystem=~/.var/app/com.usebottles.bottles/data/bottles:ro
   # Read-only, to import prefixes of a system-installed cellar.
   - --filesystem=~/.local/share/cellar/prefixes:ro
-  # org.winehq.Wine where flatpak installs it, per user and system-wide: the
-  # "system" runner. An app, so it can't be mounted as an extension.
-  - --filesystem=~/.local/share/flatpak/app/org.winehq.Wine:ro
-  - --filesystem=/var/lib/flatpak/app/org.winehq.Wine:ro
+  # The data of FlatPark wine packages, ~/.var/app/<id>/data/cellar: their
+  # prefixes, which Cellar manages through each package's own cellar (and
+  # the run lock and agent socket kept there, the one place both sandboxes
+  # see; /tmp is not shared between apps).
+  - --filesystem=~/.var/app
+  # Installed apps, per user and system-wide, read-only: to tell FlatPark
+  # wine packages (share/cellar/cellar.toml in their deploy) and run each
+  # one's own cellar from its deploy. This covers org.winehq.Wine as well,
+  # the "system" runner (an app, so it can't be mounted as an extension),
+  # which needed paths of its own here before.
+  - --filesystem=~/.local/share/flatpak/app:ro
+  - --filesystem=/var/lib/flatpak/app:ro
   # New-WoW64 Wine runs 32-bit Windows code with no 32-bit Linux libraries,
   # but Flatpak's default seccomp filter still kills it: without this every
   # 32-bit program fails in NtCreateUserProcess.
