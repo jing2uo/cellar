@@ -63,7 +63,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      --rm lets them run again; no names: list the blocked
   cellar desktop <prefix>[/<app>] [--remove]
   cellar app discover <prefix>       programs installed but not added yet
-  cellar app add <prefix> <C:\path.exe> [--name N] [--args "..."] [--no-desktop]
+  cellar app add <prefix> <C:\path.exe> [--name N] [--args "..."] [--workdir W] [--no-desktop]
   cellar app rm <prefix> <id>
   cellar app rename <prefix> <id> <name>
   cellar import bottles [--list] [--dir D] [<bottle>...] [--as NAME]
@@ -1042,6 +1042,7 @@ func cmdApp(args []string) error {
 	name := fs.String("name", "", "app name")
 	appArgs := fs.String("args", "", "arguments")
 	noDesk := fs.Bool("no-desktop", false, "no menu launcher")
+	workdir := fs.String("workdir", "", "working directory (a Windows path; default: the exe's)")
 	pos, _, err := parse(fs, args[1:])
 	if err != nil {
 		return err
@@ -1068,7 +1069,7 @@ func cmdApp(args []string) error {
 		if len(rest) != 1 {
 			return errors.New(`usage: cellar app add <prefix> 'C:\path\to.exe'`)
 		}
-		a, err := appmgr.Add(p, c, winapp.Program{Name: *name, Exe: rest[0], Args: *appArgs}, selfBin(), *noDesk)
+		a, err := appmgr.Add(p, c, winapp.Program{Name: *name, Exe: rest[0], Args: *appArgs, Workdir: *workdir}, selfBin(), *noDesk)
 		if a == nil {
 			return err
 		}
