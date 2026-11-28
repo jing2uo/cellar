@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jing2uo/cellar/internal/store"
 	"github.com/ulikunitz/xz"
@@ -322,22 +323,62 @@ func (c *counter) Write(p []byte) (int, error) {
 // another code page puts its own Tahoma and Microsoft Sans Serif font links
 // back, over cellar's, and the GUI's own locale is not the prefix's (in the
 // Flatpak, LC_CTYPE=C.UTF-8). With the prefix's wineserver in another
-// Flatpak instance, the command goes through an agent there (agent.go).
+// Flatpak instance, the command goes through an agent there (agent.go);
+// for a package's prefix, the run lock decides first (lock.go), and a
+// package running gets it through its agent.
 func (r *Runner) Command(prefix string, env map[string]string, args ...string) *exec.Cmd {
-	cmd := exec.Command(r.Wine, args...)
+	return r.command(r.Wine, "wine", prefix, env, args)
+}
+
+func (r *Runner) command(bin, tool, prefix string, env map[string]string, args []string) *exec.Cmd {
+	cmd := exec.Command(bin, args...)
 	cmd.Env = r.Environ(prefix, env)
-	if serverOwner(prefix) == foreignServer {
+	how, err := routeOf(prefix)
+	switch {
+	case err != nil:
+		cmd.Err = fmt.Errorf("run lock: %w", err)
+	case how == routePackage:
+		// The agent runs its own wine (tool), in its own environment, the
+		// prefix's [env] as it reads cellar.toml (crossCommand).
 		if self, err := os.Executable(); err == nil {
-			cmd.Path, cmd.Args = self, append([]string{self, ProxyCommand, r.Wine}, args...)
+			cmd.Path = self
+			cmd.Args = append([]string{self, ProxyCommand, "--agent", store.AgentSocket(), tool}, args...)
+		} else {
+			cmd.Err = err
 		}
+	case serverOwner(prefix) == foreignServer:
+		if self, err := os.Executable(); err == nil {
+			cmd.Path, cmd.Args = self, append([]string{self, ProxyCommand, bin}, args...)
+		}
+	default:
+		inherit(cmd, prefix) // run here: it holds the run lock as long as it lives
 	}
 	return cmd
 }
 
 // Server runs wineserver with args (-w waits for it to exit, -k kills it).
+// For a package running, -w waits for the package to be done with wine,
+// the rest goes to its agent.
 func (r *Runner) Server(prefix string, args ...string) error {
+	how, err := routeOf(prefix)
+	if err != nil {
+		return err
+	}
+	if how == routePackage {
+		if len(args) == 1 && args[0] == "-w" {
+			for PackageRunning() {
+				time.Sleep(200 * time.Millisecond)
+			}
+			return nil
+		}
+		if out, err := r.command(r.Wineserver, "wineserver", prefix, nil, args).CombinedOutput(); err != nil {
+			return cmdError("wineserver", err, out)
+		}
+		return nil
+	}
 	cmd := exec.Command(r.Wineserver, args...)
 	cmd.Env = r.Environ(prefix, nil)
+	inherit(cmd, prefix)
 	return cmd.Run()
 }
 
@@ -351,7 +392,11 @@ func (r *Runner) Kill(prefix string, env map[string]string) error {
 	if !ServerUp(prefix) {
 		return nil
 	}
-	if serverOwner(prefix) == foreignServer {
+	how, err := routeOf(prefix)
+	if err != nil {
+		return err
+	}
+	if how == routePackage || serverOwner(prefix) == foreignServer {
 		if out, err := r.Command(prefix, env, "wineboot", "-k", "-s").CombinedOutput(); err != nil {
 			return cmdError("wineboot -k", err, out)
 		}
@@ -364,8 +409,20 @@ func (r *Runner) Kill(prefix string, env map[string]string) error {
 }
 
 // ServerUp tells whether a wineserver serves the prefix: its socket is in
-// /tmp/.wine-<uid>/server-<dev>-<inode>, as Wine names it.
+// /tmp/.wine-<uid>/server-<dev>-<inode>, as Wine names it. From outside a
+// package, the package's server is not in sight: its running is.
 func ServerUp(prefix string) bool {
+	if serverUpHere(prefix) {
+		return true
+	}
+	if s := sessionFor(prefix); s != nil && s.role == outside {
+		return PackageRunning()
+	}
+	return false
+}
+
+// serverUpHere: a server whose socket is in this /tmp.
+func serverUpHere(prefix string) bool {
 	dir := serverDir(prefix)
 	if dir == "" {
 		return false

@@ -22,10 +22,20 @@ func ExtraDir() string {
 	if v := os.Getenv("CELLAR_EXTRA"); v != "" { // for testing outside a package
 		return v
 	}
-	return "/app/extra"
+	return filepath.Join(store.PackageDir(), "extra")
 }
 
 func Unpacked() string { return filepath.Join(ExtraDir(), "cellar-install") }
+
+// linkTarget is what a read-only install links the prefix to: Unpacked as
+// the package itself sees it. From outside, the package's /app is
+// somewhere else, but the link is followed in the package's sandbox.
+func linkTarget() string {
+	if store.External() {
+		return "/app/extra/cellar-install"
+	}
+	return Unpacked()
+}
 
 // UnpackedSource holds the fingerprint of the installer `cellar extract`
 // unpacked; the installer itself is deleted afterwards.
@@ -92,8 +102,18 @@ func fingerprint(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }
 
-// installChange works out the install step, if one is due.
+// installChange works out the install step, if one is due. From outside
+// the package it is only shown (Deferred): the installer is the package's
+// to run, in its own sandbox, on the app's next launch.
 func (pl *Plan) installChange() (*Change, error) {
+	ch, err := pl.installStep()
+	if ch != nil && pl.p.External {
+		ch.Deferred, ch.Note = true, noteNextLaunch
+	}
+	return ch, err
+}
+
+func (pl *Plan) installStep() (*Change, error) {
 	in := pl.c.Install
 	if in == nil {
 		return nil, nil
@@ -107,10 +127,10 @@ func (pl *Plan) installChange() (*Change, error) {
 		dst := winToUnix(pl.p.Pfx, in.Target)
 		if pl.p.Packaged && !in.Writable {
 			// Unpacked once at install time; link the user's prefix to it.
-			if cur, err := os.Readlink(dst); err == nil && cur == Unpacked() {
+			if cur, err := os.Readlink(dst); err == nil && cur == linkTarget() {
 				return nil, nil
 			}
-			return &Change{Op: "install", Name: "link", Key: in.Target, Value: Unpacked()}, nil
+			return &Change{Op: "install", Name: "link", Key: in.Target, Value: linkTarget()}, nil
 		}
 		if pl.p.Packaged {
 			// A per-user copy, refreshed when the package brings a new
@@ -167,8 +187,8 @@ func (pl *Plan) doInstall(c *Change, run func(exe string, args []string) error, 
 			return "", err
 		}
 		os.RemoveAll(dst)
-		log("link " + in.Target + " -> " + Unpacked())
-		return pl.st.Install, os.Symlink(Unpacked(), dst)
+		log("link " + in.Target + " -> " + linkTarget())
+		return pl.st.Install, os.Symlink(linkTarget(), dst)
 	case "extract":
 		dst := winToUnix(pl.p.Pfx, in.Target)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {

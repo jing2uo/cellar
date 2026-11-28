@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jing2uo/cellar/internal/config"
@@ -21,10 +22,110 @@ import (
 // presence switches cellar into packaged mode.
 var PackagedConfig = "/app/share/cellar/cellar.toml" // a var for the tests
 
-func Packaged() bool {
-	_, err := os.Stat(PackagedConfig)
+// A package's prefix can also be driven from outside the package: Cellar's
+// own Flatpak runs the package's cellar (so the package's version reads and
+// writes its files) in Cellar's sandbox, pointed at the package by these:
+//
+//	CELLAR_PACKAGE     the package's /app as seen from here (…/active/files)
+//	CELLAR_PACKAGE_ID  its app id, the prefix's name (FLATPAK_ID is Cellar's)
+//	CELLAR_HOME        its data directory (~/.var/app/<id>/data/cellar)
+//
+// That is packaged mode too, External: what needs the package's own sandbox
+// (its installer, its apps) is left to the package.
+const (
+	envPackage   = "CELLAR_PACKAGE"
+	envPackageID = "CELLAR_PACKAGE_ID"
+)
+
+// External tells whether a package's prefix is driven from outside the
+// package. Either variable switches it on, so a half-given pair is an
+// error (CheckEnv) rather than cellar's own prefixes quietly.
+func External() bool { return os.Getenv(envPackage) != "" || os.Getenv(envPackageID) != "" }
+
+// InPackage tells whether cellar runs inside a FlatPark wine package, as
+// its launcher.
+func InPackage() bool {
+	if External() {
+		return false
+	}
+	_, err := os.Stat(insideConfig())
 	return err == nil
 }
+
+// insideConfig is PackagedConfig, or CELLAR_INSIDE_CONFIG. That is for
+// scripts/e2e-sandboxes.sh only: it plays a package in org.winehq.Wine's
+// sandbox, whose /app has no cellar.toml. Nothing else sets it.
+func insideConfig() string {
+	if v := os.Getenv("CELLAR_INSIDE_CONFIG"); v != "" {
+		return v
+	}
+	return PackagedConfig
+}
+
+// Packaged is either: a package's one prefix, no prefix argument.
+func Packaged() bool { return External() || InPackage() }
+
+// PackageConfig is the package's own cellar.toml.
+func PackageConfig() string {
+	if External() {
+		return filepath.Join(os.Getenv(envPackage), "share/cellar/cellar.toml")
+	}
+	return insideConfig()
+}
+
+// PackageDir is the package's /app, from where cellar runs.
+func PackageDir() string {
+	if External() {
+		return os.Getenv(envPackage)
+	}
+	return "/app"
+}
+
+// PackageID is the package's app id, which names its prefix.
+func PackageID() string {
+	if External() {
+		return os.Getenv(envPackageID)
+	}
+	return os.Getenv("FLATPAK_ID")
+}
+
+// CheckEnv vets the external mode's variables: all three, or none. Without
+// CELLAR_HOME the package's data would be looked for in Cellar's own.
+func CheckEnv() error {
+	if !External() {
+		return nil
+	}
+	var missing []string
+	for _, k := range []string{envPackage, envPackageID, "CELLAR_HOME"} {
+		if os.Getenv(k) == "" {
+			missing = append(missing, k)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("managing a package from outside needs CELLAR_PACKAGE (its /app), CELLAR_PACKAGE_ID (its app id) and CELLAR_HOME (its data directory); missing: %s", strings.Join(missing, ", "))
+	}
+	if !validName.MatchString(PackageID()) {
+		return fmt.Errorf("CELLAR_PACKAGE_ID: bad app id %q", PackageID())
+	}
+	if _, err := os.Stat(PackageConfig()); err != nil {
+		return fmt.Errorf("CELLAR_PACKAGE: %s is not a cellar package (no share/cellar/cellar.toml)", PackageDir())
+	}
+	return nil
+}
+
+// The package prefix's locks (runner/lock.go), in the data directory,
+// which both sides see; /tmp is not shared between Flatpak apps. RunLock
+// is held by the package's side while it runs wine, OutsideLock by
+// Cellar's; GateLock is taken to join either; ApplyLock is the apply
+// mutex.
+func RunLock() string     { return filepath.Join(Home(), "run.lock") }
+func OutsideLock() string { return filepath.Join(Home(), "outside.lock") }
+func GateLock() string    { return filepath.Join(Home(), "gate.lock") }
+func ApplyLock() string   { return filepath.Join(Home(), "apply.lock") }
+
+// AgentSocket is where the package's running cellar takes wine commands
+// from outside (runner.Serve).
+func AgentSocket() string { return filepath.Join(Home(), "agent.sock") }
 
 func xdg(env, fallback string) string {
 	if v := os.Getenv(env); v != "" {
@@ -51,6 +152,8 @@ type Prefix struct {
 	Config   string `json:"config"`
 	Pfx      string `json:"wineprefix"`
 	Packaged bool   `json:"packaged"`
+	// External: a package's prefix opened from outside the package.
+	External bool `json:"external,omitempty"`
 	// Notes are what opening it did worth telling: a package update merged
 	// into the user's cellar.toml, keys the user's changes kept.
 	Notes []string `json:"notes,omitempty"`
@@ -70,9 +173,12 @@ func CheckName(name string) error {
 // and name is ignored.
 func Open(name string) (*Prefix, error) {
 	if Packaged() {
+		if err := CheckEnv(); err != nil {
+			return nil, err
+		}
 		dir := Home()
-		p := &Prefix{Name: os.Getenv("FLATPAK_ID"), Dir: dir, Config: filepath.Join(dir, "cellar.toml"),
-			Pfx: filepath.Join(dir, "pfx"), Packaged: true}
+		p := &Prefix{Name: PackageID(), Dir: dir, Config: filepath.Join(dir, "cellar.toml"),
+			Pfx: filepath.Join(dir, "pfx"), Packaged: true, External: External()}
 		return p, p.syncPackage()
 	}
 	if !validName.MatchString(name) {
@@ -137,7 +243,7 @@ func (p *Prefix) packageBase() string { return filepath.Join(p.Dir, "package.tom
 // merged into it key by key (config.MergeUpstream), the user's changes
 // winning.
 func (p *Prefix) syncPackage() error {
-	next, err := os.ReadFile(PackagedConfig)
+	next, err := os.ReadFile(PackageConfig())
 	if err != nil {
 		return err
 	}

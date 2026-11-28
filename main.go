@@ -19,6 +19,7 @@ import (
 	"github.com/jing2uo/cellar/internal/appmgr"
 	"github.com/jing2uo/cellar/internal/config"
 	"github.com/jing2uo/cellar/internal/desktop"
+	"github.com/jing2uo/cellar/internal/fonts"
 	"github.com/jing2uo/cellar/internal/importer"
 	"github.com/jing2uo/cellar/internal/launch"
 	"github.com/jing2uo/cellar/internal/prefs"
@@ -41,7 +42,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar inspect <prefix>            effective config, defaults merged in
   cellar plan <prefix> [--force]     what apply would change
   cellar apply <prefix> [--force] [--kill]   --kill: end what runs in it first, if a step needs that
-  cellar edit <prefix>               edit cellar.toml in $EDITOR, then apply
+  cellar edit <prefix> [--from F]    edit cellar.toml in $EDITOR (--from: a file, - stdin), then apply
   cellar revert <prefix>             undo cellar.toml edits made since the last apply
   cellar run <prefix>[/<app>] [--exe X] [--trace +chan] [-- args]
                                      --exe: a program in C:, a host path (an installer, .msi
@@ -62,7 +63,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      --rm lets them run again; no names: list the blocked
   cellar desktop <prefix>[/<app>] [--remove]
   cellar app discover <prefix>       programs installed but not added yet
-  cellar app add <prefix> <C:\path.exe> [--name N] [--args "..."] [--no-desktop]
+  cellar app add <prefix> <C:\path.exe> [--name N] [--args "..."] [--workdir W] [--no-desktop]
   cellar app rm <prefix> <id>
   cellar app rename <prefix> <id> <name>
   cellar import bottles [--list] [--dir D] [<bottle>...] [--as NAME]
@@ -80,9 +81,25 @@ In a FlatPark package, leave out <prefix>: flatpak run --command=cellar <app-id>
 `
 
 func main() {
+	// Before anything can fail: an error before the command parses its
+	// flags is still to come out as --json / --json-lines ask.
+	for _, a := range os.Args[1:] {
+		if a == "--" {
+			break
+		}
+		switch a {
+		case "--json", "-json":
+			jsonOut = true
+		case "--json-lines", "-json-lines":
+			jsonLines = true
+		}
+	}
+	if err := store.CheckEnv(); err != nil {
+		os.Exit(exit(err))
+	}
 	if len(os.Args) < 2 {
-		if store.Packaged() {
-			os.Exit(runPackaged(nil))
+		if store.InPackage() {
+			os.Exit(finish(runPackaged(nil)))
 		}
 		if hasGUI {
 			os.Exit(exit(runGUI("")))
@@ -108,10 +125,15 @@ func main() {
 	// Flatpak instance (runner.Command).
 	cmds[runner.ProxyCommand] = func(a []string) error { os.Exit(runner.Proxy(a)); return nil }
 	f, ok := cmds[os.Args[1]]
-	if !ok && store.Packaged() {
+	if ok && store.External() {
+		if err := outsideAllowed(os.Args[1], os.Args[2:]); err != nil {
+			os.Exit(exit(err))
+		}
+	}
+	if !ok && store.InPackage() {
 		// Inside a package the launcher is called as `cellar [files...]`
 		// (the .desktop Exec): run the default app with them.
-		os.Exit(runPackaged(append([]string{"--"}, os.Args[1:]...)))
+		os.Exit(finish(runPackaged(append([]string{"--"}, os.Args[1:]...))))
 	}
 	if !ok {
 		if os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help" {
@@ -121,7 +143,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", os.Args[1], usageText())
 		os.Exit(2)
 	}
-	os.Exit(exit(f(os.Args[2:])))
+	os.Exit(finish(exit(f(os.Args[2:]))))
+}
+
+// finish lets go of a package prefix's run lock, once the wineserver
+// started under it is gone (runner.Finish), and passes the exit code on.
+func finish(code int) int {
+	runner.Finish()
+	return code
 }
 
 // usageText is usage with the font library's packs filled in.
@@ -152,7 +181,9 @@ func exit(err error) int {
 		return int(ec)
 	}
 	if err != nil {
-		if jsonOut {
+		if jsonLines {
+			line(map[string]string{"error": err.Error()})
+		} else if jsonOut {
 			emit(map[string]string{"error": err.Error()})
 		} else {
 			fmt.Fprintln(os.Stderr, "cellar:", err)
@@ -164,11 +195,33 @@ func exit(err error) int {
 
 var jsonOut bool
 
+// jsonLines: progress as it goes, one JSON object a line, for the GUI to
+// follow a package's apply: {"step": "..."} lines, then {"result": ...} or
+// {"error": "..."}.
+var jsonLines bool
+
 func emit(v any) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	enc.SetEscapeHTML(false)
 	enc.Encode(v)
+}
+
+// line writes v as one line of --json-lines.
+func line(v any) {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetEscapeHTML(false)
+	enc.Encode(v)
+}
+
+// progress tells a step of an apply in the output's form.
+func progress(s string) {
+	switch {
+	case jsonLines:
+		line(map[string]string{"step": s})
+	case !jsonOut:
+		fmt.Println("·", s)
+	}
 }
 
 // parse lets flags appear anywhere before "--"; it returns positionals and
@@ -304,7 +357,7 @@ func cmdNew(args []string) error {
 	}
 	// As the GUI does: set the prefix up now rather than on the first run.
 	if !*noApply {
-		if err := applyNow(p); err != nil {
+		if _, err := applyNow(p); err != nil {
 			return err
 		}
 	}
@@ -345,57 +398,65 @@ func cmdRm(args []string) error {
 	return nil
 }
 
+// listRow is a prefix as `list` gives it; the GUI's sidebar row.
+type listRow struct {
+	Name     string       `json:"name"`
+	Runner   string       `json:"runner"`
+	Locale   string       `json:"locale"`
+	Fonts    []string     `json:"font_sets"`
+	CorePack string       `json:"core_pack,omitempty"` // the English core fonts it uses: mscore | liberation
+	Applied  bool         `json:"applied"`
+	Dirty    bool         `json:"dirty"`
+	State    string       `json:"state"` // new | applied | changed | error
+	Apps     []string     `json:"apps"`
+	AppRows  []listApp    `json:"app_rows"`
+	Config   string       `json:"config,omitempty"`
+	LastRun  *launch.Meta `json:"last_run,omitempty"`
+	// Running: a wineserver serves it; for a package, the package's
+	// cellar runs wine in it (runner.PackageRunning).
+	Running  bool   `json:"running"`
+	Packaged bool   `json:"packaged"`
+	ID       string `json:"id,omitempty"`      // a package's app id
+	Version  string `json:"version,omitempty"` // a package's cellar's version: this one's
+	Error    string `json:"error,omitempty"`
+}
+
+type listApp struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Exe  string `json:"exe"`
+	Icon string `json:"icon,omitempty"` // a file
+}
+
 func cmdList(args []string) error {
 	if _, _, err := parse(flag.NewFlagSet("list", flag.ContinueOnError), args); err != nil {
 		return err
 	}
-	names, err := store.List()
-	if err != nil {
-		return err
+	var names []string
+	if store.Packaged() {
+		// A package has the one prefix, named after it.
+		names = []string{store.PackageID()}
+	} else {
+		var err error
+		if names, err = store.List(); err != nil {
+			return err
+		}
 	}
-	type row struct {
-		Name    string   `json:"name"`
-		Runner  string   `json:"runner"`
-		Locale  string   `json:"locale"`
-		Fonts   []string `json:"font_sets"`
-		Applied bool     `json:"applied"`
-		Dirty   bool     `json:"dirty"`
-		Apps    []string `json:"apps"`
-		Error   string   `json:"error,omitempty"`
-	}
-	var rows []row
+	rows := []listRow{}
 	for _, n := range names {
-		r := row{Name: n}
-		p, err := store.Open(n)
-		if err == nil {
-			var c *config.Config
-			if c, err = p.Load(); err == nil {
-				st, _ := p.State()
-				r.Runner, r.Locale, r.Fonts, r.Applied = c.Runner, c.Locale, c.FontSets, st.Hash != ""
-				r.Dirty = r.Applied && (st.Hash != c.Hash() || reconcile.Drifted(p, c, st))
-				for _, a := range c.Apps {
-					r.Apps = append(r.Apps, a.ID)
-				}
-			}
-		}
-		if err != nil {
-			r.Error = err.Error()
-		}
-		rows = append(rows, r)
+		rows = append(rows, listOne(n))
 	}
 	if jsonOut {
 		emit(rows)
 		return nil
 	}
 	for _, r := range rows {
-		state := "applied"
-		switch {
-		case r.Error != "":
+		state := r.State
+		if r.Error != "" {
 			state = "error: " + r.Error
-		case !r.Applied:
-			state = "new"
-		case r.Dirty:
-			state = "changed"
+		}
+		if r.Running {
+			state += ",running"
 		}
 		fonts := strings.Join(r.Fonts, ",")
 		if fonts == "" {
@@ -404,6 +465,52 @@ func cmdList(args []string) error {
 		fmt.Printf("%-16s %-32s %-8s %-10s %-10s %s\n", r.Name, r.Runner, r.Locale, fonts, state, strings.Join(r.Apps, " "))
 	}
 	return nil
+}
+
+func listOne(n string) listRow {
+	r := listRow{Name: n, State: "error", Apps: []string{}, AppRows: []listApp{}}
+	p, err := store.Open(n)
+	var c *config.Config
+	if err == nil {
+		r.Config, r.Packaged = p.Config, p.Packaged
+		for _, note := range p.Notes {
+			fmt.Fprintln(os.Stderr, "cellar:", note)
+		}
+		c, err = p.Load()
+	}
+	if p != nil && p.Packaged {
+		r.ID, r.Version, r.Running = store.PackageID(), version, runner.PackageRunning()
+	} else if p != nil {
+		r.Running = runner.ServerUp(p.Pfx)
+	}
+	if err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	st, _ := p.State()
+	r.Runner, r.Locale, r.Fonts, r.Applied = c.Runner, c.Locale, c.FontSets, st.Hash != ""
+	r.CorePack = fonts.CorePack(c.Fonts.Core)
+	r.Dirty = r.Applied && (st.Hash != c.Hash() || reconcile.Drifted(p, c, st))
+	switch {
+	case !r.Applied:
+		r.State = "new"
+	case r.Dirty:
+		r.State = "changed"
+	default:
+		r.State = "applied"
+	}
+	for _, a := range c.Apps {
+		r.Apps = append(r.Apps, a.ID)
+		la := listApp{ID: a.ID, Name: or(a.Name, a.ID), Exe: a.Exe}
+		if a.Icon != "" {
+			la.Icon = filepath.Join(p.Dir, a.Icon)
+		}
+		r.AppRows = append(r.AppRows, la)
+	}
+	if runs, _ := launch.Runs(p); len(runs) > 0 {
+		r.LastRun = &runs[0]
+	}
+	return r
 }
 
 func cmdInspect(args []string) error {
@@ -416,7 +523,8 @@ func cmdInspect(args []string) error {
 		return err
 	}
 	st, _ := p.State()
-	out := map[string]any{"prefix": p, "config": c, "hash": c.Hash(), "applied_hash": st.Hash}
+	// edited: cellar.toml has edits since the last apply, which revert undoes.
+	out := map[string]any{"prefix": p, "config": c, "hash": c.Hash(), "applied_hash": st.Hash, "edited": p.ConfigEdited()}
 	if !jsonOut {
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))
@@ -471,12 +579,12 @@ func cmdRevert(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
-		return errors.New("usage: cellar revert <prefix>")
-	}
-	p, err := store.Open(pos[0])
+	p, rest, err := prefixArg(pos)
 	if err != nil {
 		return err
+	}
+	if len(rest) != 0 {
+		return errors.New("usage: cellar revert <prefix>")
 	}
 	if !p.ConfigEdited() {
 		return fmt.Errorf("%s: no edits since the last apply", p.Name)
@@ -491,6 +599,7 @@ func cmdApply(args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	force := fs.Bool("force", false, "rewrite every managed value")
 	kill := fs.Bool("kill", false, "end the prefix's programs first if a step needs that")
+	fs.BoolVar(&jsonLines, "json-lines", false, "progress as JSON lines")
 	pos, _, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -499,6 +608,15 @@ func cmdApply(args []string) error {
 	if err != nil {
 		return err
 	}
+	if p.External && !p.Initialized() {
+		return runner.ErrNoPrefixYet
+	}
+	// One apply at a time on a package's prefix (runner.Maintain).
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	pl, err := reconcile.Compute(p, c, *force)
 	if err != nil {
 		return err
@@ -510,15 +628,8 @@ func cmdApply(args []string) error {
 			}
 		}
 	}
-	logf := func(s string) {
-		if !jsonOut {
-			fmt.Println("·", s)
-		}
-	}
-	if !jsonOut {
-		printPlan(pl)
-	}
-	if err := pl.Apply(logf); err != nil {
+	showPlan(pl)
+	if err := pl.Apply(progress); err != nil {
 		return busyHint(err, pl.Prefix)
 	}
 	// cellar.toml may have been edited by hand: launchers follow its apps.
@@ -527,8 +638,120 @@ func cmdApply(args []string) error {
 			return err
 		}
 	}
-	if jsonOut {
+	if jsonLines {
+		line(map[string]any{"result": pl})
+	} else if jsonOut {
 		emit(pl)
+	}
+	return nil
+}
+
+// showPlan tells what an apply is about to do: the plan printed, or each
+// change a step of --json-lines (as the GUI's apply task lists them).
+func showPlan(pl *reconcile.Plan) {
+	switch {
+	case jsonLines:
+		for _, w := range pl.Warnings {
+			line(map[string]string{"step": "warning: " + w})
+		}
+		for _, c := range pl.Changes {
+			line(map[string]string{"step": c.String()})
+		}
+	case !jsonOut:
+		printPlan(pl)
+	}
+}
+
+// errOutsideRun refuses a package's apps from outside the package.
+var errOutsideRun = errors.New("start the app from its own launcher: it runs in its own sandbox, with its own permissions; " +
+	"from here, run --exe takes other programs: a Wine tool (winecfg, regedit...), another program in C: (an uninstaller), or one on this system")
+
+// outsideApp tells whether exe is one of the package's apps (its default
+// one among them), which run from the package, in its sandbox, not from
+// outside it. exe as `run --exe` takes it: a Windows path, or a host path,
+// compared with the apps' files once symlinks are resolved. This is not a
+// security boundary (see runner.crossCommand): it keeps the user from
+// running the app with the wrong sandbox's permissions, and does not look
+// into what cmd or explorer are asked to start.
+func outsideApp(p *store.Prefix, c *config.Config, exe string) bool {
+	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "/", `\`)) }
+	host := ""
+	if filepath.IsAbs(exe) {
+		host = realPath(exe)
+	}
+	for _, a := range c.Apps {
+		if norm(a.Exe) == norm(exe) {
+			return true
+		}
+		if host != "" && strings.EqualFold(realPath(winapp.UnixPath(p.Pfx, a.Exe)), host) {
+			return true
+		}
+	}
+	return false
+}
+
+// realPath is path with its symlinks resolved, as far as it exists.
+func realPath(path string) string {
+	path = filepath.Clean(path)
+	for dir, rest := path, ""; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
+}
+
+// outsideCommands are what a cellar outside a package may run: the
+// package's prefix, as the GUI manages it (and the hidden proxy its wine
+// commands go through). Anything else would act on the package's data
+// directory as if it were cellar's own home.
+var outsideCommands = map[string]bool{
+	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "fonts": true,
+	"revert": true, "run": true, "logs": true, "kill": true, "ps": true, "block": true, "app": true, "edit": true,
+	"icon": true, "version": true, "about": true, runner.ProxyCommand: true,
+}
+
+// outsideAllowed vets a command from outside a package; edit takes only
+// --from there (no editor in Cellar's sandbox to wait on).
+func outsideAllowed(cmd string, args []string) error {
+	if !outsideCommands[cmd] {
+		return fmt.Errorf("cellar %s is not for a package's prefix (CELLAR_PACKAGE is set): run it in cellar itself", cmd)
+	}
+	if cmd == "edit" && !slices.ContainsFunc(args, func(a string) bool { return a == "--from" || strings.HasPrefix(a, "--from=") }) {
+		return errors.New("cellar edit for a package's prefix takes --from <file|->")
+	}
+	return nil
+}
+
+// applyBeforeRun applies what is due before a launch, holding the apply
+// mutex for that only, not for the program's run.
+func applyBeforeRun(p *store.Prefix, c *config.Config) error {
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	pl, err := reconcile.Compute(p, c, false)
+	if err != nil {
+		return err
+	}
+	if len(pl.Changes) == 0 {
+		return nil
+	}
+	err = pl.Apply(func(s string) { fmt.Fprintln(os.Stderr, "cellar: apply:", s) })
+	if errors.Is(err, reconcile.ErrBusy) {
+		// Another program of the prefix is open: launch anyway, the
+		// changes go in on a later launch.
+		fmt.Fprintln(os.Stderr, "cellar: apply put off: other programs are running in the prefix")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("apply before run: %w", err)
 	}
 	return nil
 }
@@ -541,31 +764,24 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	if store.External() && *exe == "" {
+		return errOutsideRun
+	}
 	p, c, app, err := open(pos)
 	if err != nil {
 		return err
 	}
-	st, err := p.State()
-	if err != nil {
-		return err
+	if p.External && outsideApp(p, c, *exe) {
+		return errOutsideRun
+	}
+	if p.External && !p.Initialized() {
+		return runner.ErrNoPrefixYet
 	}
 	// Plan on every launch, not only when cellar.toml changed: a new cellar
 	// (or a package update) can change what the same file means, and links,
 	// fonts or drives can drift. The plan is cheap; apply runs only if due.
-	_ = st
-	pl, err := reconcile.Compute(p, c, false)
-	if err != nil {
+	if err := applyBeforeRun(p, c); err != nil {
 		return err
-	}
-	if len(pl.Changes) > 0 {
-		err := pl.Apply(func(s string) { fmt.Fprintln(os.Stderr, "cellar: apply:", s) })
-		if errors.Is(err, reconcile.ErrBusy) {
-			// Another program of the prefix is open: launch anyway, the
-			// changes go in on a later launch.
-			fmt.Fprintln(os.Stderr, "cellar: apply put off: other programs are running in the prefix")
-		} else if err != nil {
-			return fmt.Errorf("apply before run: %w", err)
-		}
 	}
 	r, err := runner.Resolve(c.Runner)
 	if err != nil {
@@ -591,7 +807,7 @@ func cmdRun(args []string) error {
 func cmdLogs(args []string) error {
 	fs := flag.NewFlagSet("logs", flag.ContinueOnError)
 	id := fs.String("run", "", "run id (default: latest)")
-	n := fs.Int("tail", 50, "log lines")
+	n := fs.Int("tail", 50, "log lines (0: all)")
 	list := fs.Bool("list", false, "list runs only")
 	clear := fs.Bool("clear", false, "delete the finished runs' records")
 	pos, _, err := parse(fs, args)
@@ -634,7 +850,7 @@ func cmdLogs(args []string) error {
 	for i, l := range lines {
 		lines[i] = launch.Readable(l)
 	}
-	if len(lines) > *n {
+	if *n > 0 && len(lines) > *n {
 		lines = lines[len(lines)-*n:]
 	}
 	if jsonOut {
@@ -881,6 +1097,7 @@ func cmdApp(args []string) error {
 	name := fs.String("name", "", "app name")
 	appArgs := fs.String("args", "", "arguments")
 	noDesk := fs.Bool("no-desktop", false, "no menu launcher")
+	workdir := fs.String("workdir", "", "working directory (a Windows path; default: the exe's)")
 	pos, _, err := parse(fs, args[1:])
 	if err != nil {
 		return err
@@ -907,7 +1124,7 @@ func cmdApp(args []string) error {
 		if len(rest) != 1 {
 			return errors.New(`usage: cellar app add <prefix> 'C:\path\to.exe'`)
 		}
-		a, err := appmgr.Add(p, c, winapp.Program{Name: *name, Exe: rest[0], Args: *appArgs}, selfBin(), *noDesk)
+		a, err := appmgr.Add(p, c, winapp.Program{Name: *name, Exe: rest[0], Args: *appArgs, Workdir: *workdir}, selfBin(), *noDesk)
 		if a == nil {
 			return err
 		}
@@ -921,12 +1138,22 @@ func cmdApp(args []string) error {
 		if len(rest) != 1 {
 			return errors.New("usage: cellar app rm <prefix> <id>")
 		}
-		return appmgr.Remove(p, rest[0])
+		if err := appmgr.Remove(p, rest[0]); err != nil {
+			return err
+		}
+		if jsonOut {
+			emit(map[string]string{"removed": rest[0]})
+		}
 	case "rename":
 		if len(rest) != 2 {
 			return errors.New("usage: cellar app rename <prefix> <id> <name>")
 		}
-		return appmgr.Rename(selfBin(), p, rest[0], rest[1])
+		if err := appmgr.Rename(selfBin(), p, rest[0], rest[1]); err != nil {
+			return err
+		}
+		if jsonOut {
+			emit(map[string]string{"renamed": rest[0], "name": strings.TrimSpace(rest[1])})
+		}
 	default:
 		return fmt.Errorf("unknown app command %q", args[0])
 	}
@@ -939,11 +1166,11 @@ func cmdExtract(args []string) error {
 	if _, _, err := parse(flag.NewFlagSet("extract", flag.ContinueOnError), args); err != nil {
 		return err
 	}
-	if !store.Packaged() && os.Getenv("CELLAR_EXTRA") == "" {
+	if store.External() || !store.Packaged() && os.Getenv("CELLAR_EXTRA") == "" {
 		return errors.New("extract runs inside a package (apply_extra)")
 	}
 	// At install time: the package's own config (there is no user yet).
-	c, err := config.Load(store.PackagedConfig)
+	c, err := config.Load(store.PackageConfig())
 	if err != nil {
 		return err
 	}

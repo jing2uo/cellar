@@ -159,7 +159,14 @@ func Run(p *store.Prefix, c *config.Config, r *runner.Runner, o Options) (*Meta,
 	defer signal.Stop(sigs)
 	// Other instances' wine commands for this prefix come through here
 	// while its server is up (runner.Serve).
-	agent := runner.Serve(p.Pfx)
+	// A command from outside the package gets the prefix's [env] as
+	// cellar.toml has it when it comes, not as it was at this launch.
+	agent := r.Serve(p.Pfx, func() map[string]string {
+		if now, err := p.Load(); err == nil {
+			return now.Env
+		}
+		return c.Env
+	})
 	defer agent(false)
 	if err := cmd.Start(); err != nil {
 		return nil, err

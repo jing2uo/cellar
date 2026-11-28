@@ -29,6 +29,7 @@ import (
 	"github.com/jing2uo/cellar/internal/fonts"
 	"github.com/jing2uo/cellar/internal/importer"
 	"github.com/jing2uo/cellar/internal/launch"
+	"github.com/jing2uo/cellar/internal/packages"
 	"github.com/jing2uo/cellar/internal/prefs"
 	"github.com/jing2uo/cellar/internal/reconcile"
 	"github.com/jing2uo/cellar/internal/runner"
@@ -57,7 +58,7 @@ func Run(version, view string) error {
 	if os.Getenv("GSK_RENDERER") == "" {
 		os.Setenv("GSK_RENDERER", "gl")
 	}
-	svc := &Service{self: self, version: version}
+	svc := &Service{self: self, version: version, roots: packages.DefaultRoots()}
 	app := application.New(application.Options{
 		Name:        "Cellar",
 		Description: "Wine prefixes from cellar.toml",
@@ -85,8 +86,11 @@ type Service struct {
 	bottleDir string // picked in the import page; replaces the default places
 	cellarDir string // likewise, for prefixes of another cellar
 
-	vmu   sync.Mutex
-	verbs []runner.Verb // winetricks' list, once asked
+	vmu      sync.Mutex
+	verbs    []runner.Verb            // winetricks' list, once asked
+	pkgVerbs map[string][]runner.Verb // each package's, by id
+
+	roots packages.Roots // where FlatPark wine packages are looked for
 }
 
 type Env struct {
@@ -277,6 +281,12 @@ func (s *Service) OpenHome() error {
 
 // OpenPrefixDir opens the prefix's own directory: cellar.toml, pfx/, runs/.
 func (s *Service) OpenPrefixDir(name string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return s.app.Browser.OpenURL("file://" + pk.Data)
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -306,7 +316,8 @@ type AppRow struct {
 
 type PrefixRow struct {
 	Name     string       `json:"name"`
-	Source   string       `json:"source"` // local | flatpak
+	Label    string       `json:"label"`  // what the page calls it: the name, a package's own name
+	Source   string       `json:"source"` // local | package
 	Runner   string       `json:"runner"`
 	Locale   string       `json:"locale"`
 	FontSets []string     `json:"font_sets"`
@@ -316,6 +327,8 @@ type PrefixRow struct {
 	Config   string       `json:"config"`
 	Error    string       `json:"error,omitempty"`
 	LastRun  *launch.Meta `json:"last_run,omitempty"`
+	// Package: a FlatPark wine package's prefix (packages.go).
+	Package *packages.Package `json:"package,omitempty"`
 }
 
 func (s *Service) Prefixes() ([]PrefixRow, error) {
@@ -334,7 +347,7 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
 	rows := []PrefixRow{}
 	for _, n := range names {
-		r := PrefixRow{Name: n, Source: "local", State: "error", Apps: []AppRow{}}
+		r := PrefixRow{Name: n, Label: n, Source: "local", State: "error", Apps: []AppRow{}}
 		p, err := store.Open(n)
 		var c *config.Config
 		if err == nil {
@@ -372,7 +385,7 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 		}
 		rows = append(rows, r)
 	}
-	return rows, nil
+	return append(rows, s.packageRows()...), nil
 }
 
 // SetPrefixOrder keeps the sidebar's order after a drag.
@@ -392,6 +405,13 @@ func open(name string) (*store.Prefix, *config.Config, error) {
 }
 
 func (s *Service) Plan(name string) (*reconcile.Plan, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		pl, err := pk.Plan()
+		return pl, pkgErr(err)
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return nil, err
@@ -400,6 +420,13 @@ func (s *Service) Plan(name string) (*reconcile.Plan, error) {
 }
 
 func (s *Service) Apply(name string) (*reconcile.Plan, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		pl, err := pk.Apply(func(string) {})
+		return pl, pkgErr(err)
+	}
 	pl, err := s.Plan(name)
 	if err != nil {
 		return nil, err
@@ -408,6 +435,16 @@ func (s *Service) Apply(name string) (*reconcile.Plan, error) {
 }
 
 func (s *Service) Runs(name string) ([]launch.Meta, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return []launch.Meta{}, err
+		}
+		if pk.State == packages.NotLaunched {
+			return []launch.Meta{}, nil
+		}
+		runs, err := pk.Runs()
+		return runs, pkgErr(err)
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return nil, err
@@ -420,6 +457,12 @@ func (s *Service) Runs(name string) ([]launch.Meta, error) {
 }
 
 func (s *Service) ClearRuns(name string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.ClearRuns())
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -428,6 +471,13 @@ func (s *Service) ClearRuns(name string) error {
 }
 
 func (s *Service) Log(name, id string) (string, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return "", err
+		}
+		text, err := pk.Log(id)
+		return text, pkgErr(err)
+	}
 	runs, err := s.Runs(name)
 	if err != nil {
 		return "", err
@@ -449,6 +499,13 @@ func (s *Service) Log(name, id string) (string, error) {
 }
 
 func (s *Service) ReadConfig(name string) (string, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return "", err
+		}
+		b, err := os.ReadFile(pk.Config())
+		return string(b), err
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return "", err
@@ -460,6 +517,12 @@ func (s *Service) ReadConfig(name string) (string, error) {
 // SaveConfig writes cellar.toml only if it still loads; the old file is kept
 // otherwise.
 func (s *Service) SaveConfig(name, text string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.SaveConfig(text))
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -470,6 +533,17 @@ func (s *Service) SaveConfig(name, text string) error {
 // Launch starts `cellar run` detached and returns at once; the run shows up
 // in Runs when it ends.
 func (s *Service) Launch(name, app, exe string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		// A package's apps start from its launcher, in its sandbox; other
+		// programs (Wine's tools) from here.
+		if exe == "" {
+			return errPkgLaunch()
+		}
+		return pkgErr(pk.Launch(exe))
+	}
 	args := []string{"run", name}
 	if app != "" {
 		args[1] = name + "/" + app
@@ -535,6 +609,9 @@ func iconURL(p *store.Prefix, rel string) string {
 
 // Desktop installs (or with remove, deletes) the host launcher of an app.
 func (s *Service) Desktop(name, app string, remove bool) (string, error) {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return "", errPkgDesktop()
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return "", err
@@ -663,6 +740,12 @@ func (s *Service) ImportBottle(dir string) (*importer.Result, error) {
 // ApplyTask runs apply in the background. The plan is computed in the task
 // too: it runs wine and fc-list, and the page should not wait on them.
 func (s *Service) ApplyTask(name string) (string, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return "", err
+		}
+		return s.pkgApplyTask(name, pk)
+	}
 	if id := s.tasks.running(name); id != "" {
 		return id, nil
 	}
@@ -692,12 +775,18 @@ func (s *Service) ApplyTask(name string) (string, error) {
 // ConfigEdited reports whether cellar.toml has edits since the last apply,
 // which RevertConfig can undo.
 func (s *Service) ConfigEdited(name string) bool {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return false // a package keeps no applied copy to go back to
+	}
 	p, err := store.Open(name)
 	return err == nil && p.ConfigEdited()
 }
 
 // RevertConfig undoes the edits to cellar.toml since the last apply.
 func (s *Service) RevertConfig(name string) error {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return errPkgRevert()
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -710,6 +799,9 @@ func (s *Service) RevertConfig(name string) error {
 
 // Delete removes the prefix and everything in it.
 func (s *Service) Delete(name string) error {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return errPkgDelete()
+	}
 	if s.tasks.running(name) != "" {
 		return errors.New(tr("这个 prefix 还有任务在跑，等它结束再删", "This prefix still has a running task; wait for it to finish before deleting it"))
 	}
@@ -732,6 +824,13 @@ func (s *Service) Running(name string) string { return s.tasks.running(name) }
 
 // Settings / SaveSettings back the settings dialog.
 func (s *Service) Settings(name string) (config.Settings, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return config.Settings{}, err
+		}
+		st, err := pk.Settings()
+		return st, pkgErr(err)
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return config.Settings{}, err
@@ -740,6 +839,12 @@ func (s *Service) Settings(name string) (config.Settings, error) {
 }
 
 func (s *Service) SaveSettings(name string, st config.Settings) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.SaveSettings(st))
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -777,6 +882,12 @@ func (s *Service) verbList() ([]runner.Verb, error) {
 }
 
 func (s *Service) Dependencies(name string) (DepState, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return DepState{}, err
+		}
+		return s.pkgDependencies(pk)
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return DepState{}, err
@@ -808,6 +919,12 @@ func (s *Service) Dependencies(name string) (DepState, error) {
 
 // SaveDependencies writes the prefix's list; the page applies after.
 func (s *Service) SaveDependencies(name string, deps []string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.SetDeps(deps))
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -842,6 +959,12 @@ func (s *Service) PickInstaller() (string, error) {
 // RunInstaller starts an installer detached; launch runs a .msi through
 // msiexec.
 func (s *Service) RunInstaller(name, path string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgRunInstaller(pk, path)
+	}
 	cmd := exec.Command(s.self, "run", name, "--exe", path)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
@@ -858,24 +981,40 @@ type Found struct {
 
 // Programs lists what is installed in the prefix but not yet an app.
 func (s *Service) Programs(name string) ([]Found, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		progs, err := pk.Discover()
+		if err != nil {
+			return nil, pkgErr(err)
+		}
+		return withIcons(pk.Pfx(), progs), nil
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return nil, err
 	}
+	return withIcons(p.Pfx, appmgr.Discover(p, c)), nil
+}
+
+// withIcons gives programs of the prefix pfx their icons, read from their
+// files.
+func withIcons(pfx string, progs []winapp.Program) []Found {
 	out := []Found{}
 	tmp, _ := os.MkdirTemp("", "cellar-icon-")
 	defer os.RemoveAll(tmp)
-	for i, prog := range appmgr.Discover(p, c) {
+	for i, prog := range progs {
 		f := Found{Program: prog}
 		if i < 40 {
 			png := filepath.Join(tmp, fmt.Sprintf("%d.png", i))
-			if winapp.ExtractIcon(winapp.UnixPath(p.Pfx, prog.Exe), png) == nil {
+			if winapp.ExtractIcon(winapp.UnixPath(pfx, prog.Exe), png) == nil {
 				f.Icon = iconURL(&store.Prefix{Dir: tmp}, filepath.Base(png))
 			}
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out
 }
 
 type Entry struct {
@@ -886,14 +1025,23 @@ type Entry struct {
 
 // Browse lists a folder of the prefix's drive_c for picking a program.
 func (s *Service) Browse(name, win string) ([]Entry, error) {
-	p, err := store.Open(name)
-	if err != nil {
-		return nil, err
+	var pfx string
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		pfx = pk.Pfx()
+	} else {
+		p, err := store.Open(name)
+		if err != nil {
+			return nil, err
+		}
+		pfx = p.Pfx
 	}
 	if win == "" {
 		win = `C:\`
 	}
-	ents, err := os.ReadDir(winapp.UnixPath(p.Pfx, win))
+	ents, err := os.ReadDir(winapp.UnixPath(pfx, win))
 	if err != nil {
 		return nil, err
 	}
@@ -915,6 +1063,13 @@ func (s *Service) Browse(name, win string) ([]Entry, error) {
 // AddApp records a program as an app, extracts its icon and installs its
 // menu launcher.
 func (s *Service) AddApp(name string, prog winapp.Program) (string, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return "", err
+		}
+		id, err := pk.AddApp(prog)
+		return id, pkgErr(err)
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return "", err
@@ -927,6 +1082,12 @@ func (s *Service) AddApp(name string, prog winapp.Program) (string, error) {
 }
 
 func (s *Service) RenameApp(name, id, label string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.RenameApp(id, label))
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -935,6 +1096,12 @@ func (s *Service) RenameApp(name, id, label string) error {
 }
 
 func (s *Service) RemoveApp(name, id string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.RemoveApp(id))
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return err
@@ -963,7 +1130,8 @@ func (s *Service) DesktopSizes() DesktopSizes {
 // processes. Empty: apply goes ahead, live if programs run.
 func (s *Service) ApplyBusy(name string) ([]runner.Process, error) {
 	pl, err := s.Plan(name)
-	if err != nil || !pl.NeedsIdle() {
+	// Idle: as a package's cellar worked it out (its plan comes as JSON).
+	if err != nil || !pl.Idle && !pl.NeedsIdle() {
 		return []runner.Process{}, err
 	}
 	return s.Processes(name)
@@ -972,6 +1140,13 @@ func (s *Service) ApplyBusy(name string) ([]runner.Process, error) {
 // Processes lists what runs in the prefix, Wine's own processes included
 // (marked System).
 func (s *Service) Processes(name string) ([]runner.Process, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		ps, err := pk.Processes()
+		return ps, pkgErr(err)
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return nil, err
@@ -995,6 +1170,12 @@ func noAgent(err error) error {
 
 // EndProcesses ends processes of the prefix by pid.
 func (s *Service) EndProcesses(name string, pids []int) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.EndProcesses(pids))
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return err
@@ -1008,6 +1189,13 @@ func (s *Service) EndProcesses(name string, pids []int) error {
 
 // Blocked lists the programs kept from running (disabled .exe overrides).
 func (s *Service) Blocked(name string) ([]string, error) {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		bl, err := pk.Blocked()
+		return bl, pkgErr(err)
+	}
 	p, err := store.Open(name)
 	if err != nil {
 		return nil, err
@@ -1018,21 +1206,36 @@ func (s *Service) Blocked(name string) ([]string, error) {
 // Block keeps programs from running and ends their running copies, or
 // (block false) lets them run again: appmgr.Block.
 func (s *Service) Block(name string, names []string, block bool) error {
-	p, err := store.Open(name)
-	if err != nil {
-		return err
+	var err error
+	if pk, ok, perr := s.pkgOf(name); ok {
+		if perr != nil {
+			return perr
+		}
+		err = pk.Block(names, block)
+	} else {
+		p, oerr := store.Open(name)
+		if oerr != nil {
+			return oerr
+		}
+		err = appmgr.Block(p, names, block)
 	}
-	if err := appmgr.Block(p, names, block); errors.Is(err, reconcile.ErrBusy) {
+	if errors.Is(err, reconcile.ErrBusy) || busy(err) {
 		return errors.New(tr("已写入 cellar.toml，但还有其他改动要等程序都结束后才能应用",
 			"Written to cellar.toml, but other pending changes can be applied only once the programs end"))
 	} else if err != nil {
-		return err
+		return pkgErr(err)
 	}
 	return nil
 }
 
 // Kill ends every process in the prefix (wineserver -k).
 func (s *Service) Kill(name string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.Kill())
+	}
 	p, c, err := open(name)
 	if err != nil {
 		return err

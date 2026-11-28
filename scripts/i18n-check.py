@@ -184,6 +184,11 @@ def backend_texts():
             if after.lstrip().startswith(":"):
                 continue  # a map key: a Windows font name, not shown
             out[val] = f"{path}:{ln}"
+    # the Windows fonts the library looks for: their names are shown
+    src = open("internal/fonts/extra.go", encoding="utf-8").read()
+    for m in re.finditer(r'Name:\s*"([^"]*)"', src):
+        if HAN.search(m.group(1)):
+            out[m.group(1)] = f"internal/fonts/extra.go:{line_of(src, m.start())}"
     # drop the common locales' names
     src = open("internal/config/fontsets.go", encoding="utf-8").read()
     i = src.find("var common")
