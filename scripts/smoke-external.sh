@@ -96,6 +96,46 @@ else
 	bad "plan --json" "$tmp/out"; cat "$tmp/err"
 fi
 
+# The package never started: init (and all else) is the package's; apply
+# from here makes no prefix.
+if run plan --json && has '"op": "init"' && has '"note": "the app sets up its prefix'; then
+	ok "plan --json: init left to the app"
+else
+	bad "plan --json: init left to the app" "$tmp/out"
+fi
+if run apply --json-lines && has '"result"' && [ ! -e "$data/pfx" ] && [ ! -e "$data/state.json" ]; then
+	ok "apply --json-lines: no prefix made"
+else
+	bad "apply --json-lines: no prefix made" "$tmp/out"; cat "$tmp/err"
+fi
+
+# edit --from: saved only if it loads and keeps the runner.
+sed 's/^dpi = 144/dpi = 120/' "$data/cellar.toml" >"$tmp/edited"
+if run edit --from "$tmp/edited" --no-apply && grep -q '^dpi = 120' "$data/cellar.toml"; then
+	ok "edit --from --no-apply: saved"
+else
+	bad "edit --from --no-apply: saved" "$tmp/err"
+fi
+cp "$data/cellar.toml" "$tmp/before"
+{ echo 'runner = "x"'; cat "$tmp/before"; } >"$tmp/edited"
+if ! run edit --from - --no-apply <"$tmp/edited" && grep -q runner "$tmp/err" && cmp -s "$tmp/before" "$data/cellar.toml"; then
+	ok "edit --from with a runner: refused"
+else
+	bad "edit --from with a runner: refused" "$tmp/err"
+fi
+printf 'dpi = [\n' >"$tmp/edited"
+if ! run edit --from "$tmp/edited" --no-apply && cmp -s "$tmp/before" "$data/cellar.toml"; then
+	ok "edit --from a broken file: refused"
+else
+	bad "edit --from a broken file: refused" "$tmp/err"
+fi
+
+# Not about the package's prefix: refused.
+for c in "new x" "import bottles --list" "runner install kron4ek" "runner rm x" "rm --yes x" "desktop"; do
+	# shellcheck disable=SC2086
+	if run $c; then bad "$c: refused" "$tmp/out"; else ok "$c: refused"; fi
+done
+
 if run run; then
 	bad "run: refused" "$tmp/out"
 elif grep -q 'own launcher' "$tmp/err" && [ ! -d "$data/runs" ]; then
@@ -109,6 +149,23 @@ elif grep -q 'own launcher' "$tmp/err"; then
 	ok "run foobar2000: refused"
 else
 	bad "run foobar2000: refused" "$tmp/err"
+fi
+
+# run --exe: the package's apps are the package's; another program is not
+# refused as one (here it stops at the missing prefix, before any wine).
+if run run --exe 'C:\Program Files\foobar2000\foobar2000.exe'; then
+	bad "run --exe the app: refused" "$tmp/out"
+elif grep -q 'own launcher' "$tmp/err"; then
+	ok "run --exe the app: refused"
+else
+	bad "run --exe the app: refused" "$tmp/err"
+fi
+if run run --exe 'C:\Program Files\foobar2000\uninstall.exe'; then
+	bad "run --exe another program: stops at the missing prefix" "$tmp/out"
+elif grep -q 'start it once' "$tmp/err" && ! grep -q 'own launcher' "$tmp/err"; then
+	ok "run --exe another program: allowed (stops at the missing prefix)"
+else
+	bad "run --exe another program" "$tmp/err"
 fi
 
 echo "$pass passed, $fail failed"
