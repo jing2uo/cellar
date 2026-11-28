@@ -90,7 +90,7 @@ else
 fi
 
 if run plan --json && has '"op": "install"' && has '"deferred": true' && has '"note": "installs on the app' &&
-	has '"needs_idle": true'; then
+	has '"needs_idle": false'; then
 	ok "plan --json: install pending, on the app's next launch"
 else
 	bad "plan --json" "$tmp/out"; cat "$tmp/err"

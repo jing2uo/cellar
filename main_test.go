@@ -169,6 +169,69 @@ func TestOutsideRun(t *testing.T) {
 	}
 }
 
+// The package never set its prefix up: from outside nothing makes it.
+func TestOutsideNoPrefix(t *testing.T) {
+	p := newPkg(t, playerToml)
+	out, _, code := p.cellar("", "plan", "--json")
+	var pl struct {
+		Changes []struct {
+			Op       string `json:"op"`
+			Deferred bool   `json:"deferred"`
+			Note     string `json:"note"`
+		} `json:"changes"`
+		Idle bool `json:"needs_idle"`
+	}
+	if code != 0 || json.Unmarshal([]byte(out), &pl) != nil || len(pl.Changes) < 2 || pl.Changes[0].Op != "init" || pl.Idle {
+		t.Fatalf("plan: %s", out)
+	}
+	for _, c := range pl.Changes {
+		if !c.Deferred || c.Note == "" {
+			t.Errorf("not deferred: %+v", c)
+		}
+	}
+	out, errOut, code := p.cellar("", "apply", "--json-lines")
+	ls := parseLines(t, out)
+	if code != 0 || ls[len(ls)-1]["result"] == nil || !strings.Contains(out, `"step":"prefix: the app sets up its prefix`) {
+		t.Fatalf("apply: exit %d\n%s\n%s", code, out, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(p.data, "pfx")); err == nil {
+		t.Error("prefix made")
+	}
+	if _, err := os.Stat(filepath.Join(p.data, "state.json")); err == nil {
+		t.Error("state recorded")
+	}
+	if calls := strings.TrimSpace(strings.ReplaceAll(p.wineCalls(), "--version", "")); calls != "" {
+		t.Errorf("wine ran: %s", calls)
+	}
+	if _, errOut, code := p.cellar("", "run", "--exe", "winecfg"); code == 0 || !strings.Contains(errOut, "start it once") {
+		t.Errorf("run --exe: exit %d %s", code, errOut)
+	}
+}
+
+// A Wine other than the one the prefix was applied with: the package's
+// to take up.
+func TestOutsideUpdateDeferred(t *testing.T) {
+	p := newPkg(t, playerToml)
+	p.initPrefix("wine-8.0-old")
+	out, _, _ := p.cellar("", "plan", "--json")
+	if !strings.Contains(out, `"op": "update"`) || !strings.Contains(out, `"note": "the app updates its prefix`) {
+		t.Fatalf("plan:\n%s", out)
+	}
+	if out, errOut, code := p.cellar("", "apply", "--json-lines"); code != 0 {
+		t.Fatalf("apply: %d\n%s\n%s", code, out, errOut)
+	}
+	if strings.Contains(p.wineCalls(), "wineboot") {
+		t.Errorf("wineboot ran:\n%s", p.wineCalls())
+	}
+	st, _ := (&store.Prefix{Dir: p.data}).State()
+	if st.Wine != "wine-8.0-old" || st.Hash == "" {
+		t.Errorf("state %+v", st)
+	}
+	if out, _, _ := p.cellar("", "plan", "--json"); !strings.Contains(out, `"op": "update"`) {
+		t.Errorf("update no longer pending:\n%s", out)
+	}
+}
+
 func TestOutsideApplyJSONLines(t *testing.T) {
 	p := newPkg(t, playerToml)
 	p.initPrefix("")

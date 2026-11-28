@@ -40,8 +40,16 @@ type Change struct {
 	Note     string `json:"note,omitempty"`
 }
 
-// noteNextLaunch is a deferred install's Note.
-const noteNextLaunch = "installs on the app's next launch"
+// Deferred changes' Notes. From outside a package, what runs Wine on the
+// prefix as a whole is left to the package: its installer, and wineboot,
+// which would set the prefix up (or over) with the Wine Cellar finds,
+// not necessarily the package's.
+const (
+	noteNextLaunch = "installs on the app's next launch"
+	noteInit       = "the app sets up its prefix on its next launch"
+	noteUpdate     = "the app updates its prefix to its Wine on its next launch"
+	noteNoPrefix   = "applies once the app has set up its prefix"
+)
 
 func (c Change) String() string {
 	s := c.string()
@@ -277,6 +285,26 @@ func (pl *Plan) diff(force bool) {
 		}
 	}
 	sort.SliceStable(pl.Changes, func(i, j int) bool { return opOrder(pl.Changes[i]) < opOrder(pl.Changes[j]) })
+	if pl.p.External {
+		pl.deferOutside(initialized)
+	}
+}
+
+// deferOutside marks what a cellar outside the package leaves to it.
+// Nothing goes into a prefix the package has not made yet: cellar.toml
+// holds it all for the package's first launch.
+func (pl *Plan) deferOutside(initialized bool) {
+	for i := range pl.Changes {
+		c := &pl.Changes[i]
+		switch {
+		case !initialized && c.Op == "init":
+			c.Deferred, c.Note = true, noteInit
+		case !initialized && !c.Deferred:
+			c.Deferred, c.Note = true, noteNoPrefix
+		case c.Op == "update":
+			c.Deferred, c.Note = true, noteUpdate
+		}
+	}
 }
 
 func opOrder(c Change) string {
@@ -526,11 +554,23 @@ func (pl *Plan) NeedsIdle() bool {
 // to flush the registry (that would wait on the programs); the server writes
 // it out when it does exit. Steps that run wine tools give ErrBusy instead.
 func (pl *Plan) Apply(log func(string)) error {
+	if len(pl.Changes) > 0 && pl.Changes[0].Op == "init" && pl.Changes[0].Deferred {
+		// No prefix yet (from outside a package): nothing to do, nothing
+		// recorded; the package applies it all when it makes the prefix.
+		log("prefix: " + pl.Changes[0].Note)
+		return nil
+	}
 	busy := runner.ServerUp(pl.p.Pfx)
 	if busy && pl.NeedsIdle() {
 		return ErrBusy
 	}
-	if len(pl.Changes) > 0 && (pl.Changes[0].Op == "init" || pl.Changes[0].Op == "update") {
+	// From outside, a Wine update is the package's (its Wine may not be
+	// the one found here): the prefix keeps the Wine it was applied with.
+	keepWine := len(pl.Changes) > 0 && pl.Changes[0].Op == "update" && pl.Changes[0].Deferred
+	if keepWine {
+		log("update: " + pl.Changes[0].Note)
+	}
+	if len(pl.Changes) > 0 && !pl.Changes[0].Deferred && (pl.Changes[0].Op == "init" || pl.Changes[0].Op == "update") {
 		arg := "-i"
 		if pl.Changes[0].Op == "update" {
 			arg = "-u"
@@ -655,6 +695,9 @@ func (pl *Plan) Apply(log func(string)) error {
 		for n, v := range vals {
 			st.Registry[key][n] = string(v)
 		}
+	}
+	if keepWine {
+		st.Runner, st.Wine = pl.st.Runner, pl.st.Wine
 	}
 	if len(failed) > 0 {
 		// Not the config's hash, so the prefix still reads as changed.
