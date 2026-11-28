@@ -6,23 +6,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jing2uo/cellar/internal/packages/packagestest"
 )
 
-// fakeInstall lays out an app as flatpak deploys it under root:
-// <id>/current -> x86_64/stable, stable/active -> <commit>, files/ inside.
-// With toml it is a wine package. The returned files is its /app.
 func fakeInstall(t *testing.T, root, id, toml string) string {
 	t.Helper()
-	branch := filepath.Join(root, id, "x86_64", "stable")
-	files := filepath.Join(branch, "0123abcd", "files")
-	os.MkdirAll(files, 0o755)
-	os.Symlink("0123abcd", filepath.Join(branch, "active"))
-	os.Symlink("x86_64/stable", filepath.Join(root, id, "current"))
-	if toml != "" {
-		os.MkdirAll(filepath.Join(files, "share/cellar"), 0o755)
-		os.WriteFile(filepath.Join(files, "share/cellar/cellar.toml"), []byte(toml), 0o644)
-	}
-	return files
+	return packagestest.Install(t, root, id, toml)
 }
 
 // stubCLI is a cellar that only records that it ran.

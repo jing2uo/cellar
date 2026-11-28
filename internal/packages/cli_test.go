@@ -2,123 +2,26 @@ package packages
 
 import (
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
+	"github.com/jing2uo/cellar/internal/packages/packagestest"
 	"github.com/jing2uo/cellar/internal/winapp"
-)
-
-// The package's cellar here is this tree's, built once (as `make cli`).
-var (
-	buildOnce sync.Once
-	builtCLI  string
-	buildErr  error
 )
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if builtCLI != "" {
-		os.RemoveAll(filepath.Dir(builtCLI))
-	}
+	packagestest.Cleanup()
 	os.Exit(code)
 }
 
-func cellarCLI(t *testing.T) string {
-	t.Helper()
-	buildOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "cellar-cli-")
-		if err != nil {
-			buildErr = err
-			return
-		}
-		builtCLI = filepath.Join(dir, "cellar")
-		cmd := exec.Command("go", "build", "-tags", "nogui", "-o", builtCLI, "../..")
-		cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			buildErr = err
-			t.Log(string(out))
-		}
-	})
-	if buildErr != nil {
-		t.Skip("cannot build cellar:", buildErr)
-	}
-	return builtCLI
-}
-
-// fakeWine records its calls; wineboot makes the skeleton apply looks at.
-const fakeWine = `#!/bin/sh
-printf '%s\n' "$*" >>"$(dirname "$0")/../calls"
-case "$1" in
---version) echo wine-9.0-fake ;;
-wineboot)
-	mkdir -p "$WINEPREFIX/dosdevices" "$WINEPREFIX/drive_c/windows/Fonts"
-	ln -sfn ../drive_c "$WINEPREFIX/dosdevices/c:"
-	touch "$WINEPREFIX/system.reg" "$WINEPREFIX/user.reg" ;;
-esac
-exit 0
-`
-
-const playerToml = `runner = "RUNNER"
-locale = "en_US"
-font_sets = []
-
-[install]
-source = "player-setup.exe"
-method = "run"
-
-[[apps]]
-id = "player"
-name = "Player"
-exe = 'C:\Program Files\Player\player.exe'
-`
-
-// player is a package with the real cellar as its own, launched once: its
-// prefix set up, the installer's program in place.
+// player is a package with this tree's cellar as its own, launched once.
 func player(t *testing.T) (*Package, Roots) {
 	t.Helper()
-	cli := cellarCLI(t)
+	cli := packagestest.CLI(t)
 	r := roots(t)
-	// The real cellar would read the user's own data: keep it in the test.
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".local/share"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DISPLAY", "")
-	t.Setenv("CELLAR_HOME", filepath.Join(home, "cellar-own")) // Cellar's: must not leak
-	// winetricks' list comes from a stand-in, not a download.
-	bin := t.TempDir()
-	os.WriteFile(filepath.Join(bin, "winetricks"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	wine := filepath.Join(t.TempDir(), "wine")
-	os.MkdirAll(filepath.Join(wine, "bin"), 0o755)
-	os.WriteFile(filepath.Join(wine, "bin/wine"), []byte(fakeWine), 0o755)
-	os.WriteFile(filepath.Join(wine, "bin/wineserver"), []byte("#!/bin/sh\nexit 0\n"), 0o755)
-
-	id := "com.example.Player"
-	files := fakeInstall(t, r.User, id, strings.ReplaceAll(playerToml, "RUNNER", wine))
-	os.MkdirAll(filepath.Join(files, "extra"), 0o755)
-	b, _ := os.ReadFile(cli)
-	os.WriteFile(filepath.Join(files, "extra/cellar"), b, 0o755)
-	os.WriteFile(filepath.Join(files, "extra/player-setup.exe"), []byte("MZ"), 0o644)
-
-	data := filepath.Join(r.Data, id, "data/cellar")
-	pfx := filepath.Join(data, "pfx")
-	for _, d := range []string{"dosdevices", "drive_c/windows/Fonts", "drive_c/Program Files/Player"} {
-		os.MkdirAll(filepath.Join(pfx, d), 0o755)
-	}
-	os.Symlink("../drive_c", filepath.Join(pfx, "dosdevices/c:"))
-	os.WriteFile(filepath.Join(pfx, "system.reg"), nil, 0o644)
-	os.WriteFile(filepath.Join(pfx, "user.reg"), nil, 0o644)
-	os.WriteFile(filepath.Join(pfx, "drive_c/Program Files/Player/player.exe"), []byte("MZ"), 0o644)
-	os.WriteFile(filepath.Join(pfx, "drive_c/Program Files/Player/tool.exe"), []byte("MZ"), 0o644)
-	conf, _ := os.ReadFile(filepath.Join(files, "share/cellar/cellar.toml"))
-	os.WriteFile(filepath.Join(data, "cellar.toml"), conf, 0o644)
-	os.WriteFile(filepath.Join(data, "package.toml"), conf, 0o644)
-
-	p, ok := Lookup(r, id, "en")
+	packagestest.Player(t, cli, r.User, r.Data)
+	p, ok := Lookup(r, packagestest.PlayerID, "en")
 	if !ok || p.State != OK || p.Error != "" {
 		t.Fatalf("%+v", p)
 	}
