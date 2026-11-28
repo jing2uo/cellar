@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,34 +48,32 @@ func prefixArg(pos []string) (*store.Prefix, []string, error) {
 	return p, pos, nil
 }
 
-// applyNow applies the prefix, as a save in the GUI does.
-func applyNow(p *store.Prefix) error {
+// applyNow applies the prefix, as a save in the GUI does, and gives the
+// plan applied.
+func applyNow(p *store.Prefix) (*reconcile.Plan, error) {
 	c, err := p.Load()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	pl, err := reconcile.Compute(p, c, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !jsonOut {
-		printPlan(pl)
-	}
+	showPlan(pl)
 	if len(pl.Changes) == 0 {
-		return nil
+		return pl, nil
 	}
-	return busyHint(pl.Apply(func(s string) {
-		if !jsonOut {
-			fmt.Println("·", s)
-		}
-	}), p.Name)
+	return pl, busyHint(pl.Apply(progress), p.Name)
 }
 
 // cmdConfig shows or changes a prefix's settings: what the GUI's settings
-// dialog edits.
+// dialog edits. --settings-json takes them all at once, as `config --json`
+// gives them, which is what the GUI saves.
 func cmdConfig(args []string) error {
 	fs := flag.NewFlagSet("config", flag.ContinueOnError)
 	noApply := fs.Bool("no-apply", false, "only write cellar.toml")
+	from := fs.String("settings-json", "", "set every setting from a JSON file (- reads stdin), in the form of config --json")
+	fs.BoolVar(&jsonLines, "json-lines", false, "apply's progress as JSON lines")
 	pos, _, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -86,95 +86,112 @@ func cmdConfig(args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(sets) == 0 {
-		if jsonOut {
-			emit(st)
-			return nil
+	old := st
+	switch {
+	case *from != "":
+		if len(sets) > 0 {
+			return errors.New("--settings-json takes no key=value")
 		}
-		show := func(k, v, note string) { fmt.Printf("%-10s %-22s %s\n", k, v, note) }
-		show("runner", or(st.Runner, "(default)"), "")
-		loc := or(st.Locale, "(host's)")
-		for _, l := range config.Locales {
-			if l.ID == st.Locale {
-				loc += "  " + l.Name
-			}
+		if st, err = readSettings(*from); err != nil {
+			return err
 		}
-		show("locale", loc, "")
-		show("fonts", or(strings.Join(st.FontSets, ","), "none"), "core cjk all (all includes the other two)")
-		show("winver", or(st.WindowsVersion, "(win10)"), "win11 win10 win81 win7 winxp")
-		show("corefonts", or(st.CoreFonts, "default ("+prefs.Load().Fonts.Core+")"), "microsoft liberation, or default (cellar fonts core)")
-		desk := "WxH or off"
-		if w, h := display.Screen(); w > 0 {
-			desk += fmt.Sprintf(" (screen %s: Wine lists %s; any other size works too)", display.Format(w, h), strings.Join(display.Sizes(w, h), " "))
+	case len(sets) == 0:
+		return showConfig(p, st)
+	default:
+		if st, err = setSettings(st, sets); err != nil {
+			return err
 		}
-		show("desktop", or(st.VirtualDesktop, "off"), desk)
-		dpi := "auto"
-		if st.DPI > 0 {
-			dpi = strconv.Itoa(st.DPI)
-		}
-		show("dpi", dpi, "96 120 144 168 192, or auto")
-		onOff := func(b bool) string {
-			if b {
-				return "on"
-			}
-			return "off"
-		}
-		addons := "on: Wine's, found unpacked or downloaded when Wine offers"
-		show("gecko", onOff(st.Gecko), addons)
-		show("mono", onOff(st.Mono), addons)
-		fmt.Printf("\nchange: cellar config %s key=value ...  (applies at once; --no-apply only writes)\n", or(p.Name, "<prefix>"))
-		return nil
 	}
+	if err := checkSettings(p, old, &st); err != nil {
+		return err
+	}
+	if err := config.WriteSettings(p.Config, st); err != nil {
+		return err
+	}
+	var pl *reconcile.Plan
+	if !*noApply {
+		if pl, err = applyNow(p); err != nil {
+			return err
+		}
+	}
+	// What the file holds now, and what applying it did (null: not applied).
+	if st, err = config.ReadSettings(p.Config); err != nil {
+		return err
+	}
+	out := map[string]any{"settings": st, "plan": pl}
+	if jsonLines {
+		line(map[string]any{"result": out})
+	} else if jsonOut {
+		emit(out)
+	}
+	return nil
+}
+
+// readSettings reads config.Settings as JSON from a file, or stdin for -.
+// Every field: one left out is unset, as in the GUI's dialog.
+func readSettings(path string) (config.Settings, error) {
+	var st config.Settings
+	in := io.Reader(os.Stdin)
+	if path != "-" {
+		f, err := os.Open(path)
+		if err != nil {
+			return st, err
+		}
+		defer f.Close()
+		in = f
+	}
+	dec := json.NewDecoder(in)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&st); err != nil {
+		return st, fmt.Errorf("--settings-json: %w", err)
+	}
+	if st.FontSets == nil {
+		st.FontSets = []string{}
+	}
+	return st, nil
+}
+
+// setSettings takes key=value changes into st.
+func setSettings(st config.Settings, sets []string) (config.Settings, error) {
+	var err error
 	for _, kv := range sets {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
-			return fmt.Errorf("%q: want key=value", kv)
+			return st, fmt.Errorf("%q: want key=value", kv)
 		}
 		switch k {
 		case "runner":
-			if v != "" && v != "system" && !filepath.IsAbs(v) && !slices.Contains(runner.List(), v) {
-				return fmt.Errorf("runner %q is not installed (cellar runner list)", v)
-			}
 			st.Runner = v
 		case "locale":
 			st.Locale = v
 		case "fonts":
 			st.FontSets = []string{}
 			if v != "none" && v != "" {
-				for _, s := range strings.Split(v, ",") {
-					if config.FontSetByID(s) == nil || s == "scripts" {
-						return fmt.Errorf("font set %q (have core, cjk, all)", s)
-					}
-					st.FontSets = append(st.FontSets, s)
-				}
+				st.FontSets = strings.Split(v, ",")
 			}
 		case "winver":
 			st.WindowsVersion = v
 		case "corefonts":
-			switch v {
-			case "default", "":
-				st.CoreFonts = ""
-			case prefs.CoreMicrosoft, prefs.CoreLiberation:
-				st.CoreFonts = v
-			default:
-				return fmt.Errorf("corefonts %q: microsoft, liberation or default", v)
-			}
-		case "desktop":
-			if v == "off" {
+			if v == "default" {
 				v = ""
-			} else if _, _, ok := display.Parse(v); !ok {
-				return fmt.Errorf("desktop %q: WxH (1920x1080), or off", v)
 			}
-			st.VirtualDesktop = strings.ToLower(v)
+			st.CoreFonts = v
+		case "desktop":
+			if v != "off" && v != "" {
+				if _, _, ok := display.Parse(v); !ok {
+					return st, fmt.Errorf("desktop %q: WxH (1920x1080), or off", v)
+				}
+			}
+			st.VirtualDesktop = v
 		case "dpi":
 			if v == "auto" || v == "" {
 				st.DPI = 0
-			} else if st.DPI, err = strconv.Atoi(v); err != nil || st.DPI < 48 {
-				return fmt.Errorf("dpi %q: a number like 120, or auto", v)
+			} else if st.DPI, err = strconv.Atoi(v); err != nil {
+				return st, fmt.Errorf("dpi %q: a number like 120, or auto", v)
 			}
 		case "gecko", "mono":
 			if v != "on" && v != "off" {
-				return fmt.Errorf("%s %q: on or off", k, v)
+				return st, fmt.Errorf("%s %q: on or off", k, v)
 			}
 			if k == "gecko" {
 				st.Gecko = v == "on"
@@ -182,16 +199,88 @@ func cmdConfig(args []string) error {
 				st.Mono = v == "on"
 			}
 		default:
-			return fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono)", k)
+			return st, fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono)", k)
 		}
 	}
-	if err := config.WriteSettings(p.Config, st); err != nil {
-		return err
+	return st, nil
+}
+
+// checkSettings vets settings before they are written, however they came.
+// A package's runner stays the package's (appmgr.KeepRunner).
+func checkSettings(p *store.Prefix, old config.Settings, st *config.Settings) error {
+	if p.Packaged {
+		if st.Runner != old.Runner {
+			return appmgr.ErrPackageRunner
+		}
+	} else if v := st.Runner; v != old.Runner && v != "" && v != "system" && !filepath.IsAbs(v) && !slices.Contains(runner.List(), v) {
+		return fmt.Errorf("runner %q is not installed (cellar runner list)", v)
 	}
-	if *noApply {
+	for _, s := range st.FontSets {
+		if config.FontSetByID(s) == nil || s == "scripts" {
+			return fmt.Errorf("font set %q (have core, cjk, all)", s)
+		}
+	}
+	switch st.CoreFonts {
+	case "", prefs.CoreMicrosoft, prefs.CoreLiberation:
+	default:
+		return fmt.Errorf("corefonts %q: microsoft, liberation or default", st.CoreFonts)
+	}
+	st.VirtualDesktop = strings.ToLower(st.VirtualDesktop)
+	if st.VirtualDesktop == "off" {
+		st.VirtualDesktop = ""
+	}
+	if v := st.VirtualDesktop; v != "" {
+		if _, _, ok := display.Parse(v); !ok {
+			return fmt.Errorf("desktop %q: WxH (1920x1080), or off", v)
+		}
+	}
+	if st.DPI != 0 && st.DPI < 48 {
+		return fmt.Errorf("dpi %d: a number like 120, or 0 for auto", st.DPI)
+	}
+	return nil
+}
+
+func showConfig(p *store.Prefix, st config.Settings) error {
+	if jsonOut {
+		emit(st)
 		return nil
 	}
-	return applyNow(p)
+	show := func(k, v, note string) { fmt.Printf("%-10s %-22s %s\n", k, v, note) }
+	show("runner", or(st.Runner, "(default)"), "")
+	loc := or(st.Locale, "(host's)")
+	for _, l := range config.Locales {
+		if l.ID == st.Locale {
+			loc += "  " + l.Name
+		}
+	}
+	show("locale", loc, "")
+	show("fonts", or(strings.Join(st.FontSets, ","), "none"), "core cjk all (all includes the other two)")
+	show("winver", or(st.WindowsVersion, "(win10)"), "win11 win10 win81 win7 winxp")
+	show("corefonts", or(st.CoreFonts, "default ("+prefs.Load().Fonts.Core+")"), "microsoft liberation, or default (cellar fonts core)")
+	desk := "WxH or off"
+	if w, h := display.Screen(); w > 0 {
+		desk += fmt.Sprintf(" (screen %s: Wine lists %s; any other size works too)", display.Format(w, h), strings.Join(display.Sizes(w, h), " "))
+	}
+	show("desktop", or(st.VirtualDesktop, "off"), desk)
+	dpi := "auto"
+	if st.DPI > 0 {
+		dpi = strconv.Itoa(st.DPI)
+	}
+	show("dpi", dpi, "96 120 144 168 192, or auto")
+	onOff := func(b bool) string {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
+	addons := "on: Wine's, found unpacked or downloaded when Wine offers"
+	show("gecko", onOff(st.Gecko), addons)
+	show("mono", onOff(st.Mono), addons)
+	if p.Packaged {
+		fmt.Println("\nrunner: the package's own; it cannot be changed")
+	}
+	fmt.Printf("\nchange: cellar config %s key=value ...  (applies at once; --no-apply only writes)\n", or(p.Name, "<prefix>"))
+	return nil
 }
 
 // cmdDeps lists, adds and removes a prefix's winetricks verbs, or searches
@@ -276,7 +365,8 @@ func cmdDeps(args []string) error {
 	if *noApply || op == "rm" {
 		return nil
 	}
-	return applyNow(p)
+	_, err = applyNow(p)
+	return err
 }
 
 func depsCommon() error {
@@ -331,7 +421,10 @@ func depsSearch(words []string) error {
 // cmdFonts is the settings page's font section: the library's packs and
 // the font source policy.
 func cmdFonts(args []string) error {
-	pos, _, err := parse(flag.NewFlagSet("fonts", flag.ContinueOnError), args)
+	fs := flag.NewFlagSet("fonts", flag.ContinueOnError)
+	core := fs.String("core", "", "list: the sets as with these core fonts (microsoft, liberation; default: the settings')")
+	fs.BoolVar(&jsonLines, "json-lines", false, "get: progress as JSON lines")
+	pos, _, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
@@ -340,7 +433,7 @@ func cmdFonts(args []string) error {
 	}
 	switch pos[0] {
 	case "list":
-		pr, packs, sets := prefs.Load(), fonts.Packs(), fonts.Statuses("")
+		pr, packs, sets := prefs.Load(), fonts.Packs(), fonts.Statuses(*core)
 		if jsonOut {
 			emit(map[string]any{"source": pr.Fonts.Source, "core": pr.Fonts.Core, "packs": packs, "sets": sets,
 				"library": fonts.LibraryDir(), "windows": fonts.WindowsFonts(), "extras": fonts.Extras()})
@@ -399,11 +492,18 @@ func cmdFonts(args []string) error {
 		if pos[0] == "rm" {
 			return fonts.RemovePack(pos[1])
 		}
-		return fonts.GetPack(pos[1], func(done, total int, file string) {
-			if !jsonOut {
+		err := fonts.GetPack(pos[1], func(done, total int, file string) {
+			switch {
+			case jsonLines:
+				line(map[string]string{"step": fmt.Sprintf("%d/%d %s", done, total, file)})
+			case !jsonOut:
 				fmt.Fprintf(os.Stderr, "\r%d/%d %-50s", done, total, file)
 			}
 		})
+		if err == nil && jsonLines {
+			line(map[string]any{"result": map[string]string{"pack": pos[1]}})
+		}
+		return err
 	case "policy":
 		pr := prefs.Load()
 		if len(pos) == 1 {
@@ -493,7 +593,8 @@ func cmdEdit(args []string) error {
 	if *noApply {
 		return nil
 	}
-	return applyNow(p)
+	_, err = applyNow(p)
+	return err
 }
 
 // cmdAbout prints the version and the system, as the GUI's General tab
