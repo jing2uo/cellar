@@ -33,9 +33,25 @@ type Change struct {
 	Name  string `json:"name,omitempty"`
 	Value string `json:"value,omitempty"`
 	Old   string `json:"old,omitempty"`
+	// Deferred: pending, but not for this apply to do. The package's
+	// installer, seen from outside the package, waits for the app's next
+	// launch (Note says so).
+	Deferred bool   `json:"deferred,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
+// noteNextLaunch is a deferred install's Note.
+const noteNextLaunch = "installs on the app's next launch"
+
 func (c Change) String() string {
+	s := c.string()
+	if c.Deferred {
+		s += "  (" + c.Note + ")"
+	}
+	return s
+}
+
+func (c Change) string() string {
 	switch c.Op {
 	case "init", "update":
 		return fmt.Sprintf("%-6s prefix  %s", c.Op, c.Value)
@@ -72,6 +88,9 @@ type Plan struct {
 	Wine     string   `json:"wine_version"`
 	Changes  []Change `json:"changes"`
 	Warnings []string `json:"warnings,omitempty"`
+	// Idle is NeedsIdle: applying ends nothing, but with programs running
+	// in the prefix it fails (ErrBusy) until they end.
+	Idle bool `json:"needs_idle"`
 
 	p       *store.Prefix
 	c       *config.Config
@@ -111,6 +130,12 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A package's prefix: the plan is read under the run lock, so that it
+	// is not made of what the other side (Cellar, or the package) is
+	// applying at the moment, then applied over it.
+	if err := runner.Hold(p.Pfx); err != nil {
+		return nil, err
+	}
 	st, err := p.State()
 	if err != nil {
 		return nil, err
@@ -144,6 +169,7 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 		return nil
 	}
 	pl.diff(force)
+	pl.Idle = pl.NeedsIdle()
 	// A file that means what the applied one did (keys moved, a field
 	// cellar renamed) has nothing to apply: take it as applied, or the
 	// prefix reads as changed with no change to make.
@@ -488,7 +514,7 @@ var ErrBusy = errors.New("programs are running in the prefix; end them first")
 func (pl *Plan) NeedsIdle() bool {
 	gecko, mono := addonsPending(pl.sets)
 	return gecko || mono || slices.ContainsFunc(pl.Changes, func(c Change) bool {
-		return c.Op == "init" || c.Op == "update" || c.Op == "addons" || c.Op == "install"
+		return !c.Deferred && (c.Op == "init" || c.Op == "update" || c.Op == "addons" || c.Op == "install")
 	})
 }
 
@@ -585,7 +611,11 @@ func (pl *Plan) Apply(log func(string)) error {
 	}
 
 	installFP := pl.st.Install
-	if pl.install != nil && depsFailed {
+	if pl.install != nil && pl.install.Deferred {
+		// Not an error: the package runs it, and a later apply there
+		// records it.
+		log("install: " + pl.install.Note)
+	} else if pl.install != nil && depsFailed {
 		// The installer may need what failed; it runs on the next apply.
 		log("install skipped: dependencies failed")
 	} else if pl.install != nil {
@@ -780,6 +810,10 @@ func winetricksDone(pfx string) map[string]bool {
 }
 
 func (pl *Plan) winetricks(verb string, log func(string)) error {
+	// winetricks starts wine itself, past Command: take the prefix first.
+	if err := runner.Claim(pl.p.Pfx); err != nil {
+		return err
+	}
 	wt, err := runner.Winetricks()
 	if err != nil {
 		return err
