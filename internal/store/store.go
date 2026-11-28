@@ -48,8 +48,18 @@ func InPackage() bool {
 	if External() {
 		return false
 	}
-	_, err := os.Stat(PackagedConfig)
+	_, err := os.Stat(insideConfig())
 	return err == nil
+}
+
+// insideConfig is PackagedConfig, or CELLAR_INSIDE_CONFIG. That is for
+// scripts/e2e-sandboxes.sh only: it plays a package in org.winehq.Wine's
+// sandbox, whose /app has no cellar.toml. Nothing else sets it.
+func insideConfig() string {
+	if v := os.Getenv("CELLAR_INSIDE_CONFIG"); v != "" {
+		return v
+	}
+	return PackagedConfig
 }
 
 // Packaged is either: a package's one prefix, no prefix argument.
@@ -60,7 +70,7 @@ func PackageConfig() string {
 	if External() {
 		return filepath.Join(os.Getenv(envPackage), "share/cellar/cellar.toml")
 	}
-	return PackagedConfig
+	return insideConfig()
 }
 
 // PackageDir is the package's /app, from where cellar runs.
@@ -103,11 +113,15 @@ func CheckEnv() error {
 	return nil
 }
 
-// RunLock is the package prefix's run lock: the package's cellar holds it
-// shared while it runs wine, a cellar outside exclusively (runner/lock.go).
-// It is in the data directory, which both sides see; /tmp is not shared
-// between Flatpak apps.
-func RunLock() string { return filepath.Join(Home(), "run.lock") }
+// The package prefix's locks (runner/lock.go), in the data directory,
+// which both sides see; /tmp is not shared between Flatpak apps. RunLock
+// is held by the package's side while it runs wine, OutsideLock by
+// Cellar's; GateLock is taken to join either; ApplyLock is the apply
+// mutex.
+func RunLock() string     { return filepath.Join(Home(), "run.lock") }
+func OutsideLock() string { return filepath.Join(Home(), "outside.lock") }
+func GateLock() string    { return filepath.Join(Home(), "gate.lock") }
+func ApplyLock() string   { return filepath.Join(Home(), "apply.lock") }
 
 // AgentSocket is where the package's running cellar takes wine commands
 // from outside (runner.Serve).
