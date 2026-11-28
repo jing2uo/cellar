@@ -597,7 +597,7 @@ async function renderFonts() {
   const winNote = lib.windows.every((w) => w.file) ? t("用字体目录里的原版字体")
     : t("没找到的用 Noto Sans CJK 代替，个别严格检查字体的程序可能显示异常");
   const winRow = `<div class="rrow"><div class="grow"><b>${t("微软雅黑 / 宋体")}</b>
-      ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(t("、")))}">${esc(t(w.name))}：${esc(w.file)}</span>`
+      ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(t("、")))}">${t("{0}：{1}", esc(t(w.name)), esc(w.file))}</span>`
         : `<span class="tag warn" title="${esc(w.families.join(t("、")))}">${t("{0} 未找到", esc(t(w.name)))}</span>`).join(" ")}
       <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("检查")}</button></div>`;
   const others = lib.extras.filter((x) => !lib.windows.some((w) => w.file === x.file));

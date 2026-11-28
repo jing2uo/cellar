@@ -304,4 +304,5 @@ export const EN = {
   "Liberation Sans、Serif、Mono：Arial、Times New Roman、Courier New 的替代": "Liberation Sans, Serif and Mono: stand-ins for Arial, Times New Roman and Courier New",
   "设置 → 字体": "Settings → Fonts",
   "没有可用字体，去 {0} 下载": "No usable font; download it in {0}",
+  "{0}：{1}": "{0}: {1}",
 };
