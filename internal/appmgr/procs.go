@@ -22,6 +22,11 @@ func Block(p *store.Prefix, names []string, block bool) error {
 	if err != nil {
 		return err
 	}
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	pl, err := reconcile.Compute(p, c, false)
 	if err != nil {
 		return err

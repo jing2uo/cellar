@@ -48,9 +48,15 @@ run() {
 }
 has() { grep -q -- "$1" "$tmp/out"; }
 
-# Missing variables: a clear error, nothing done.
-env -i PATH="$PATH" HOME="$home" CELLAR_PACKAGE="$deploy" CELLAR_PACKAGE_ID="$id" "$bin" list --json >"$tmp/out" 2>&1
-if [ $? -ne 0 ] && grep -q 'missing: CELLAR_HOME' "$tmp/out"; then ok "no CELLAR_HOME: refused"; else bad "no CELLAR_HOME: refused" "$tmp/out"; fi
+# Missing variables: a clear error, nothing done, as JSON when asked.
+env -i PATH="$PATH" HOME="$home" CELLAR_PACKAGE="$deploy" CELLAR_PACKAGE_ID="$id" "$bin" list --json >"$tmp/out" 2>"$tmp/err"
+if [ $? -eq 1 ] && grep -q '"error": ".*missing: CELLAR_HOME' "$tmp/out"; then ok "no CELLAR_HOME: refused, as JSON"; else bad "no CELLAR_HOME: refused, as JSON" "$tmp/out"; fi
+env -i PATH="$PATH" HOME="$home" CELLAR_PACKAGE="$deploy" CELLAR_PACKAGE_ID="$id" "$bin" apply --json-lines >"$tmp/out" 2>"$tmp/err"
+if [ $? -eq 1 ] && [ "$(wc -l <"$tmp/out")" -eq 1 ] && grep -q '^{"error":".*missing: CELLAR_HOME' "$tmp/out"; then
+	ok "no CELLAR_HOME: refused, as a JSON line"
+else
+	bad "no CELLAR_HOME: refused, as a JSON line" "$tmp/out"
+fi
 
 if run list --json && has '"packaged": true' && has "\"id\": \"$id\"" && has "\"name\": \"$id\"" &&
 	has '"running": false' && has '"version": "' && has '"state": "new"'; then
@@ -103,10 +109,18 @@ if run plan --json && has '"op": "init"' && has '"note": "the app sets up its pr
 else
 	bad "plan --json: init left to the app" "$tmp/out"
 fi
-if run apply --json-lines && has '"result"' && [ ! -e "$data/pfx" ] && [ ! -e "$data/state.json" ]; then
-	ok "apply --json-lines: no prefix made"
+if ! run apply --json-lines && has '^{"error":".*start it once' && [ ! -e "$data/pfx" ] && [ ! -e "$data/state.json" ]; then
+	ok "apply --json-lines: refused, no prefix made"
 else
-	bad "apply --json-lines: no prefix made" "$tmp/out"; cat "$tmp/err"
+	bad "apply --json-lines: refused, no prefix made" "$tmp/out"; cat "$tmp/err"
+fi
+# --settings-json: one object, nothing after it.
+cp "$data/cellar.toml" "$tmp/before"
+printf '%s\n' '{"locale": "de_DE", "font_sets": []}{"dpi": 96}' >"$tmp/settings"
+if ! run config --settings-json - --no-apply <"$tmp/settings" && cmp -s "$tmp/before" "$data/cellar.toml"; then
+	ok "config --settings-json with trailing data: refused"
+else
+	bad "config --settings-json with trailing data: refused" "$tmp/err"
 fi
 
 # edit --from: saved only if it loads and keeps the runner.
@@ -131,7 +145,7 @@ else
 fi
 
 # Not about the package's prefix: refused.
-for c in "new x" "import bottles --list" "runner install kron4ek" "runner rm x" "rm --yes x" "desktop"; do
+for c in "new x" "import bottles --list" "runner install kron4ek" "runner rm x" "runner list" "rm --yes x" "desktop" "extract" "edit"; do
 	# shellcheck disable=SC2086
 	if run $c; then bad "$c: refused" "$tmp/out"; else ok "$c: refused"; fi
 done

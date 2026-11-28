@@ -83,10 +83,22 @@ exe = 'C:\Program Files\Player\player.exe'
 // cellar runs a command with only what Cellar would set.
 func (p *pkg) cellar(stdin string, args ...string) (string, string, int) {
 	p.t.Helper()
+	return p.cellarEnv(map[string]string{"CELLAR_PACKAGE": p.app, "CELLAR_PACKAGE_ID": pkgID, "CELLAR_HOME": p.data}, stdin, args...)
+}
+
+// cellarEnv is cellar with these of the three variables (an empty value
+// leaves one out).
+func (p *pkg) cellarEnv(vars map[string]string, stdin string, args ...string) (string, string, int) {
+	p.t.Helper()
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = []string{"CELLAR_TEST_MAIN=1", "PATH=" + os.Getenv("PATH"), "HOME=" + p.home, "LANG=C.UTF-8",
 		"XDG_DATA_HOME=" + filepath.Join(p.home, ".local/share"), "XDG_CONFIG_HOME=" + filepath.Join(p.home, ".config"),
-		"CELLAR_PACKAGE=" + p.app, "CELLAR_PACKAGE_ID=" + pkgID, "CELLAR_HOME=" + p.data, "CELLAR_TEST_CALLS=" + p.calls}
+		"CELLAR_TEST_CALLS=" + p.calls}
+	for k, v := range vars {
+		if v != "" {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -189,10 +201,18 @@ func TestOutsideNoPrefix(t *testing.T) {
 			t.Errorf("not deferred: %+v", c)
 		}
 	}
+	// apply runs wine: refused, with the way out.
 	out, errOut, code := p.cellar("", "apply", "--json-lines")
 	ls := parseLines(t, out)
-	if code != 0 || ls[len(ls)-1]["result"] == nil || !strings.Contains(out, `"step":"prefix: the app sets up its prefix`) {
+	if code != 1 || len(ls) != 1 || !strings.Contains(string(ls[0]["error"]), "start it once") {
 		t.Fatalf("apply: exit %d\n%s\n%s", code, out, errOut)
+	}
+	// A setting is saved, for the first launch to apply.
+	if _, errOut, code := p.cellar("", "config", "dpi=120"); code != 0 || !strings.Contains(errOut, "when it first starts") {
+		t.Errorf("config: exit %d %s", code, errOut)
+	}
+	if b, _ := os.ReadFile(filepath.Join(p.data, "cellar.toml")); !strings.Contains(string(b), "dpi = 120") {
+		t.Errorf("not saved:\n%s", b)
 	}
 	if _, err := os.Stat(filepath.Join(p.data, "pfx")); err == nil {
 		t.Error("prefix made")
@@ -333,6 +353,7 @@ func TestPackagedRunnerKept(t *testing.T) {
 
 func TestSettingsJSON(t *testing.T) {
 	p := newPkg(t, playerToml)
+	p.initPrefix("")
 	out, _, code := p.cellar("", "config", "--json")
 	var st config.Settings
 	if code != 0 || json.Unmarshal([]byte(out), &st) != nil || st.Locale != "en_US" {
@@ -359,7 +380,9 @@ func TestSettingsJSON(t *testing.T) {
 		}
 	}
 	// Bad input is refused whole.
-	for _, in := range []string{`{"dpi": 144, "colour": "red"}`, `{"font_sets": ["nope"]}`, `{"virtual_desktop": "big"}`, `not json`} {
+	for _, in := range []string{`{"dpi": 144, "colour": "red"}`, `{"font_sets": ["nope"]}`, `{"virtual_desktop": "big"}`, `not json`,
+		// One object only: what follows is not ignored.
+		`{"runner": "` + st.Runner + `"}{"locale": "ja_JP"}`, `{"runner": "` + st.Runner + `"} trailing`, `{"runner": "` + st.Runner + `"`} {
 		if _, _, code := p.cellar(in, "config", "--settings-json", "-", "--no-apply"); code == 0 {
 			t.Errorf("took %s", in)
 		}
@@ -387,21 +410,61 @@ func TestSettingsJSON(t *testing.T) {
 }
 
 // What is not about the package's prefix is refused from outside.
+// Only what manages the package's prefix runs from outside it.
 func TestOutsideRefused(t *testing.T) {
 	p := newPkg(t, playerToml)
 	for _, args := range [][]string{{"new", "x"}, {"create", "x"}, {"import", "bottles", "--list"}, {"import", "cellar", "--list"},
-		{"runner", "install", "kron4ek"}, {"runner", "rm", "x"}, {"rm", "--yes", "x"}, {"desktop"}} {
+		{"runner", "install", "kron4ek"}, {"runner", "rm", "x"}, {"runner", "list"}, {"rm", "--yes", "x"}, {"desktop"},
+		{"extract"}, {"gui"}} {
 		_, errOut, code := p.cellar("", args...)
-		if code == 0 || errOut == "" {
-			t.Errorf("%q: exit %d", args, code)
+		if code != 1 || !strings.Contains(errOut, "not for a package's prefix") {
+			t.Errorf("%q: exit %d %s", args, code, errOut)
 		}
+	}
+	if _, errOut, code := p.cellar("", "edit"); code != 1 || !strings.Contains(errOut, "--from") {
+		t.Errorf("edit: exit %d %s", code, errOut)
+	}
+	// The refusal as --json asks.
+	out, _, _ := p.cellar("", "runner", "install", "kron4ek", "--json")
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal([]byte(out), &e) != nil || !strings.Contains(e.Error, "not for a package's prefix") {
+		t.Errorf("json: %s", out)
 	}
 	if _, err := os.Stat(filepath.Join(p.data, "prefixes")); err == nil {
 		t.Error("a prefix made in the package's data")
 	}
-	// runner list is only a look.
-	if _, errOut, code := p.cellar("", "runner", "list", "--json"); code != 0 {
-		t.Errorf("runner list: %s", errOut)
+	for _, args := range [][]string{{"version"}, {"list", "--json"}, {"fonts", "list", "--json"}} {
+		if _, errOut, code := p.cellar("", args...); code != 0 {
+			t.Errorf("%q: %s", args, errOut)
+		}
+	}
+}
+
+// The variables wrong: the error as --json / --json-lines ask, though no
+// command parsed its flags yet.
+func TestEnvErrorJSON(t *testing.T) {
+	p := newPkg(t, playerToml)
+	for _, tc := range []struct {
+		vars map[string]string
+		want string
+	}{
+		{map[string]string{"CELLAR_PACKAGE": p.app, "CELLAR_PACKAGE_ID": pkgID}, "missing: CELLAR_HOME"},
+		{map[string]string{"CELLAR_PACKAGE": p.app, "CELLAR_PACKAGE_ID": "not an id", "CELLAR_HOME": p.data}, "bad app id"},
+		{map[string]string{"CELLAR_PACKAGE": t.TempDir(), "CELLAR_PACKAGE_ID": pkgID, "CELLAR_HOME": p.data}, "not a cellar package"},
+	} {
+		out, _, code := p.cellarEnv(tc.vars, "", "list", "--json")
+		var e struct {
+			Error string `json:"error"`
+		}
+		if code != 1 || json.Unmarshal([]byte(out), &e) != nil || !strings.Contains(e.Error, tc.want) {
+			t.Errorf("--json %v: exit %d %q", tc.vars, code, out)
+		}
+		out, _, code = p.cellarEnv(tc.vars, "", "apply", "--json-lines")
+		if ls := parseLines(t, out); code != 1 || len(ls) != 1 || !strings.Contains(string(ls[0]["error"]), tc.want) {
+			t.Errorf("--json-lines %v: exit %d %q", tc.vars, code, out)
+		}
 	}
 }
 

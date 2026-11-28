@@ -55,6 +55,17 @@ func applyNow(p *store.Prefix) (*reconcile.Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	// From outside, a package not set up yet: what was saved waits in
+	// cellar.toml for its first launch. Not an error: the save was asked.
+	if p.External && !p.Initialized() {
+		fmt.Fprintln(os.Stderr, "cellar: saved; the app applies it when it first starts")
+		return nil, nil
+	}
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	pl, err := reconcile.Compute(p, c, false)
 	if err != nil {
 		return nil, err
@@ -144,6 +155,11 @@ func readSettings(path string) (config.Settings, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&st); err != nil {
 		return st, fmt.Errorf("--settings-json: %w", err)
+	}
+	// One object, nothing after it: a second (or a cut-off first) would
+	// otherwise pass, with the fields it lacks taken as unset.
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return st, errors.New("--settings-json: one JSON object, and nothing after it")
 	}
 	if st.FontSets == nil {
 		st.FontSets = []string{}

@@ -81,6 +81,19 @@ In a FlatPark package, leave out <prefix>: flatpak run --command=cellar <app-id>
 `
 
 func main() {
+	// Before anything can fail: an error before the command parses its
+	// flags is still to come out as --json / --json-lines ask.
+	for _, a := range os.Args[1:] {
+		if a == "--" {
+			break
+		}
+		switch a {
+		case "--json", "-json":
+			jsonOut = true
+		case "--json-lines", "-json-lines":
+			jsonLines = true
+		}
+	}
 	if err := store.CheckEnv(); err != nil {
 		os.Exit(exit(err))
 	}
@@ -112,6 +125,11 @@ func main() {
 	// Flatpak instance (runner.Command).
 	cmds[runner.ProxyCommand] = func(a []string) error { os.Exit(runner.Proxy(a)); return nil }
 	f, ok := cmds[os.Args[1]]
+	if ok && store.External() {
+		if err := outsideAllowed(os.Args[1], os.Args[2:]); err != nil {
+			os.Exit(exit(err))
+		}
+	}
 	if !ok && store.InPackage() {
 		// Inside a package the launcher is called as `cellar [files...]`
 		// (the .desktop Exec): run the default app with them.
@@ -263,9 +281,6 @@ func open(pos []string) (*store.Prefix, *config.Config, string, error) {
 }
 
 func cmdNew(args []string) error {
-	if err := errNotPackage("new"); err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	rn := fs.String("runner", "", "runner (default: system Wine, else newest download)")
 	loc := fs.String("locale", "", "Windows region (zh_CN, ja_JP...; default: the host's)")
@@ -353,9 +368,6 @@ func cmdNew(args []string) error {
 }
 
 func cmdRm(args []string) error {
-	if err := errNotPackage("rm"); err != nil {
-		return err
-	}
 	fs := flag.NewFlagSet("rm", flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "do not ask")
 	pos, _, err := parse(fs, args)
@@ -596,6 +608,15 @@ func cmdApply(args []string) error {
 	if err != nil {
 		return err
 	}
+	if p.External && !p.Initialized() {
+		return runner.ErrNoPrefixYet
+	}
+	// One apply at a time on a package's prefix (runner.Maintain).
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	pl, err := reconcile.Compute(p, c, *force)
 	if err != nil {
 		return err
@@ -645,36 +666,94 @@ func showPlan(pl *reconcile.Plan) {
 var errOutsideRun = errors.New("start the app from its own launcher: it runs in its own sandbox, with its own permissions; " +
 	"from here, run --exe takes other programs: a Wine tool (winecfg, regedit...), another program in C: (an uninstaller), or one on this system")
 
-// errNoPrefixYet: from outside, wine is not what makes a package's prefix.
-var errNoPrefixYet = errors.New("the app has not set up its prefix yet: start it once from its launcher")
-
 // outsideApp tells whether exe is one of the package's apps (its default
 // one among them), which run from the package, in its sandbox, not from
-// outside it. exe as `run --exe` takes it: a Windows path, or a host path
-// into the prefix.
+// outside it. exe as `run --exe` takes it: a Windows path, or a host path,
+// compared with the apps' files once symlinks are resolved. This is not a
+// security boundary (see runner.crossCommand): it keeps the user from
+// running the app with the wrong sandbox's permissions, and does not look
+// into what cmd or explorer are asked to start.
 func outsideApp(p *store.Prefix, c *config.Config, exe string) bool {
 	norm := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "/", `\`)) }
-	win := exe
-	for _, root := range []string{filepath.Join(p.Pfx, "drive_c"), filepath.Join(p.Pfx, "dosdevices", "c:")} {
-		if rest, ok := strings.CutPrefix(filepath.Clean(exe), root+"/"); ok {
-			win = `C:\` + rest
-		}
+	host := ""
+	if filepath.IsAbs(exe) {
+		host = realPath(exe)
 	}
 	for _, a := range c.Apps {
-		if norm(a.Exe) == norm(win) {
+		if norm(a.Exe) == norm(exe) {
+			return true
+		}
+		if host != "" && strings.EqualFold(realPath(winapp.UnixPath(p.Pfx, a.Exe)), host) {
 			return true
 		}
 	}
 	return false
 }
 
-// errNotPackage refuses, from outside a package, what is not about its
-// prefix: it would land in the package's data directory.
-func errNotPackage(cmd string) error {
-	if !store.External() {
+// realPath is path with its symlinks resolved, as far as it exists.
+func realPath(path string) string {
+	path = filepath.Clean(path)
+	for dir, rest := path, ""; ; {
+		if real, err := filepath.EvalSymlinks(dir); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return path
+		}
+		rest = filepath.Join(filepath.Base(dir), rest)
+		dir = parent
+	}
+}
+
+// outsideCommands are what a cellar outside a package may run: the
+// package's prefix, as the GUI manages it (and the hidden proxy its wine
+// commands go through). Anything else would act on the package's data
+// directory as if it were cellar's own home.
+var outsideCommands = map[string]bool{
+	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "fonts": true,
+	"revert": true, "run": true, "logs": true, "kill": true, "ps": true, "block": true, "app": true, "edit": true,
+	"icon": true, "version": true, "about": true, runner.ProxyCommand: true,
+}
+
+// outsideAllowed vets a command from outside a package; edit takes only
+// --from there (no editor in Cellar's sandbox to wait on).
+func outsideAllowed(cmd string, args []string) error {
+	if !outsideCommands[cmd] {
+		return fmt.Errorf("cellar %s is not for a package's prefix (CELLAR_PACKAGE is set): run it in cellar itself", cmd)
+	}
+	if cmd == "edit" && !slices.ContainsFunc(args, func(a string) bool { return a == "--from" || strings.HasPrefix(a, "--from=") }) {
+		return errors.New("cellar edit for a package's prefix takes --from <file|->")
+	}
+	return nil
+}
+
+// applyBeforeRun applies what is due before a launch, holding the apply
+// mutex for that only, not for the program's run.
+func applyBeforeRun(p *store.Prefix, c *config.Config) error {
+	release, err := runner.Maintain(p.Pfx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	pl, err := reconcile.Compute(p, c, false)
+	if err != nil {
+		return err
+	}
+	if len(pl.Changes) == 0 {
 		return nil
 	}
-	return fmt.Errorf("cellar %s is not for a package's prefix (CELLAR_PACKAGE is set): run it in cellar itself", cmd)
+	err = pl.Apply(func(s string) { fmt.Fprintln(os.Stderr, "cellar: apply:", s) })
+	if errors.Is(err, reconcile.ErrBusy) {
+		// Another program of the prefix is open: launch anyway, the
+		// changes go in on a later launch.
+		fmt.Fprintln(os.Stderr, "cellar: apply put off: other programs are running in the prefix")
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("apply before run: %w", err)
+	}
+	return nil
 }
 
 func cmdRun(args []string) error {
@@ -696,29 +775,13 @@ func cmdRun(args []string) error {
 		return errOutsideRun
 	}
 	if p.External && !p.Initialized() {
-		return errNoPrefixYet
-	}
-	st, err := p.State()
-	if err != nil {
-		return err
+		return runner.ErrNoPrefixYet
 	}
 	// Plan on every launch, not only when cellar.toml changed: a new cellar
 	// (or a package update) can change what the same file means, and links,
 	// fonts or drives can drift. The plan is cheap; apply runs only if due.
-	_ = st
-	pl, err := reconcile.Compute(p, c, false)
-	if err != nil {
+	if err := applyBeforeRun(p, c); err != nil {
 		return err
-	}
-	if len(pl.Changes) > 0 {
-		err := pl.Apply(func(s string) { fmt.Fprintln(os.Stderr, "cellar: apply:", s) })
-		if errors.Is(err, reconcile.ErrBusy) {
-			// Another program of the prefix is open: launch anyway, the
-			// changes go in on a later launch.
-			fmt.Fprintln(os.Stderr, "cellar: apply put off: other programs are running in the prefix")
-		} else if err != nil {
-			return fmt.Errorf("apply before run: %w", err)
-		}
 	}
 	r, err := runner.Resolve(c.Runner)
 	if err != nil {
@@ -854,11 +917,6 @@ func cmdRunner(args []string) error {
 	if err != nil {
 		return err
 	}
-	if args[0] == "install" || args[0] == "rm" {
-		if err := errNotPackage("runner " + args[0]); err != nil {
-			return err
-		}
-	}
 	switch args[0] {
 	case "list":
 		infos := runner.Infos()
@@ -939,9 +997,6 @@ func cmdRunner(args []string) error {
 }
 
 func cmdImport(args []string) error {
-	if err := errNotPackage("import"); err != nil {
-		return err
-	}
 	usage := errors.New("usage: cellar import bottles|cellar [--list] [--dir D] [--as N] [<name>...]")
 	if len(args) == 0 {
 		return usage
