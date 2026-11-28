@@ -159,7 +159,7 @@ func Run(p *store.Prefix, c *config.Config, r *runner.Runner, o Options) (*Meta,
 	defer signal.Stop(sigs)
 	// Other instances' wine commands for this prefix come through here
 	// while its server is up (runner.Serve).
-	agent := runner.Serve(p.Pfx)
+	agent := r.Serve(p.Pfx)
 	defer agent(false)
 	if err := cmd.Start(); err != nil {
 		return nil, err

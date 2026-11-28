@@ -94,12 +94,17 @@ func (r *Runner) TaskKill(prefix string, env map[string]string, pids []int) erro
 	return nil
 }
 
-// cmdError names a failed wine command with its output, or is ErrNoAgent.
+// cmdError names a failed wine command with its output, or is ErrNoAgent
+// (ErrPackageNoAgent).
 func cmdError(name string, err error, out []byte) error {
 	out = bytes.TrimSpace(out)
 	var ee *exec.ExitError
-	if errors.As(err, &ee) && ee.ExitCode() == proxyNoAgent && bytes.Contains(out, []byte(ErrNoAgent.Error())) {
-		return ErrNoAgent
+	if errors.As(err, &ee) && ee.ExitCode() == proxyNoAgent {
+		for _, e := range []error{ErrNoAgent, ErrPackageNoAgent} {
+			if bytes.Contains(out, []byte(e.Error())) {
+				return e
+			}
+		}
 	}
 	if len(out) == 0 {
 		return fmt.Errorf("%s: %w", name, err)
