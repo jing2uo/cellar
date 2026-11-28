@@ -4,6 +4,7 @@
 package appmgr
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,7 +59,8 @@ func Add(p *store.Prefix, c *config.Config, prog winapp.Program, cellarBin strin
 		}
 		id = fmt.Sprintf("%s-%d", base, i)
 	}
-	a := config.App{ID: id, Name: prog.Name, Exe: prog.Exe, Workdir: prog.Workdir, Desktop: !noDesktop}
+	// A package's launchers are the package's (Flatpak exports them).
+	a := config.App{ID: id, Name: prog.Name, Exe: prog.Exe, Workdir: prog.Workdir, Desktop: !noDesktop && !p.Packaged}
 	if prog.Args != "" {
 		a.Args = strings.Fields(prog.Args)
 	}
@@ -95,10 +97,37 @@ func SaveConfig(cellarBin string, p *store.Prefix, text string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), tmp, p.Config))
 	}
+	if st, err := config.ReadSettings(tmp); err == nil {
+		if err := KeepRunner(p, st.Runner); err != nil {
+			os.Remove(tmp)
+			return err
+		}
+	}
 	if err := os.Rename(tmp, p.Config); err != nil {
 		return err
 	}
 	return RefreshDesktop(cellarBin, p)
+}
+
+// ErrPackageRunner refuses a runner change in a package's prefix.
+var ErrPackageRunner = errors.New("a package runs with its own Wine: its runner cannot be changed")
+
+// KeepRunner vets a package prefix's runner setting: it stays as the
+// package has it. The package was made for the Wine its cellar.toml
+// names (by default the one it is set up to find), inside its sandbox;
+// a runner picked elsewhere may not even be there.
+func KeepRunner(p *store.Prefix, runner string) error {
+	if !p.Packaged {
+		return nil
+	}
+	st, err := config.ReadSettings(p.Config)
+	if err != nil {
+		return err
+	}
+	if st.Runner != runner {
+		return ErrPackageRunner
+	}
+	return nil
 }
 
 // RefreshDesktop rewrites the prefix's menu launchers after cellar.toml
