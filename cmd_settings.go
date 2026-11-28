@@ -371,14 +371,16 @@ func cmdDeps(args []string) error {
 
 func depsCommon() error {
 	if jsonOut {
+		// Both notes: the GUI shows the one of its language.
 		type dep struct {
-			Verb string `json:"verb"`
-			Note string `json:"note"`
-			Slow bool   `json:"slow,omitempty"`
+			Verb   string `json:"verb"`
+			Note   string `json:"note"`
+			NoteZh string `json:"note_zh"`
+			Slow   bool   `json:"slow,omitempty"`
 		}
 		out := []dep{}
 		for _, d := range runner.Common {
-			out = append(out, dep{d.Verb, d.En, d.Slow})
+			out = append(out, dep{d.Verb, d.En, d.Zh, d.Slow})
 		}
 		emit(out)
 		return nil
@@ -398,7 +400,7 @@ func depsSearch(words []string) error {
 	if err != nil {
 		return err
 	}
-	var hits []runner.Verb
+	hits := []runner.Verb{}
 	for _, v := range verbs {
 		text := strings.ToLower(v.Verb + " " + v.Title + " " + v.By)
 		if !slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(text, strings.ToLower(w)) }) {
