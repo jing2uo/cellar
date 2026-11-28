@@ -338,15 +338,11 @@ func (r *Runner) command(bin, tool, prefix string, env map[string]string, args [
 	case err != nil:
 		cmd.Err = fmt.Errorf("run lock: %w", err)
 	case how == routePackage:
-		// The agent runs its own wine (tool), in its own environment with
-		// what is the prefix's of ours: the variables env sets.
-		keep := []string{"WINEDEBUG"}
-		for k := range env {
-			keep = append(keep, k)
-		}
+		// The agent runs its own wine (tool), in its own environment, the
+		// prefix's [env] as it reads cellar.toml (crossCommand).
 		if self, err := os.Executable(); err == nil {
 			cmd.Path = self
-			cmd.Args = append([]string{self, ProxyCommand, "--agent", store.AgentSocket(), "--keep", strings.Join(keep, ","), tool}, args...)
+			cmd.Args = append([]string{self, ProxyCommand, "--agent", store.AgentSocket(), tool}, args...)
 		} else {
 			cmd.Err = err
 		}
@@ -354,6 +350,8 @@ func (r *Runner) command(bin, tool, prefix string, env map[string]string, args [
 		if self, err := os.Executable(); err == nil {
 			cmd.Path, cmd.Args = self, append([]string{self, ProxyCommand, bin}, args...)
 		}
+	default:
+		inherit(cmd, prefix) // run here: it holds the run lock as long as it lives
 	}
 	return cmd
 }
@@ -368,7 +366,9 @@ func (r *Runner) Server(prefix string, args ...string) error {
 	}
 	if how == routePackage {
 		if len(args) == 1 && args[0] == "-w" {
-			waitWhile(PackageRunning, 200*time.Millisecond)
+			for PackageRunning() {
+				time.Sleep(200 * time.Millisecond)
+			}
 			return nil
 		}
 		if out, err := r.command(r.Wineserver, "wineserver", prefix, nil, args).CombinedOutput(); err != nil {
@@ -378,6 +378,7 @@ func (r *Runner) Server(prefix string, args ...string) error {
 	}
 	cmd := exec.Command(r.Wineserver, args...)
 	cmd.Env = r.Environ(prefix, nil)
+	inherit(cmd, prefix)
 	return cmd.Run()
 }
 

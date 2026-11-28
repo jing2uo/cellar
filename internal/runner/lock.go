@@ -5,15 +5,31 @@ package runner
 // the package's cellar in its own sandbox, store.External) does not find a
 // server the package started, and starts a second one on the same prefix;
 // the two write the registry over each other. The data directory both see
-// holds a lock, flock(2), which does work across the sandboxes:
+// holds locks, flock(2), which work across the sandboxes.
 //
-//   - the package's cellar holds it shared while it runs wine and until its
-//     server is gone; a cellar outside holding it waits;
-//   - a cellar outside takes it exclusive without waiting. Taken, its wine
-//     runs here, and it is held until the server here is gone too (the
-//     server lingers past the last program). Not taken, the package runs:
-//     the command is handed to the package's agent (agent.go), over a
-//     socket in the data directory.
+// The two sides are two groups that exclude each other. Each has a lock its
+// members hold shared: run.lock the package's processes, outside.lock
+// Cellar's. Joining a group takes gate.lock first and, under it, checks the
+// other group is empty (its lock can be taken exclusive); the other group
+// can only grow through the gate, so once in, the other side stays out
+// until every member is gone. Within a group anything goes: two launches of
+// the package share its server, two commands of Cellar share Cellar's.
+//
+// A member is not just the cellar process. The lock's file is handed, not
+// closed on exec, to every wine cellar starts (Command, Server, winetricks:
+// inherit), and Wine keeps it through to the wineserver it spawns and the
+// programs it runs. flock belongs to the open file, so the lock stays held
+// while any of them lives, whatever becomes of cellar: killed, crashed,
+// gone after starting a program. When the last of them exits, the kernel
+// lets go. cellar itself only ever closes its copy, never unlocks: an
+// unlock would release it for all of them.
+//
+// A cellar outside that finds the package's group in holds no lock: its
+// wine commands go to the package's agent (agent.go), which runs them as a
+// member of the package's group.
+//
+// apply.lock is something else: changing the prefix's state (Compute and
+// Apply, Maintain) is one at a time, whichever side, whatever runs.
 //
 // Command, Server, Kill and ServerUp ask the session (route) for the
 // package's prefix; other prefixes are not concerned.
@@ -26,7 +42,6 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/jing2uo/cellar/internal/store"
 )
@@ -53,22 +68,20 @@ var ErrPackageRunning = errors.New("the app is running; close it first")
 // of the package took.
 var ErrPackageNoAgent = errors.New("the app is running but takes no requests from outside: close it, or update it")
 
+// ErrNoPrefixYet: from outside, wine is not what makes a package's prefix;
+// the package does, with its own Wine, on its first launch.
+var ErrNoPrefixYet = errors.New("the app has not set up its prefix yet: start it once from its launcher")
+
 type session struct {
-	pfx, lockPath, probePath, agentPath string
-	role                                role
+	pfx                                string
+	own, other, gate, apply, agentPath string // lock files: this side's group, the other's, the gate, the apply mutex
+	role                               role
 
-	mu   sync.Mutex
-	f    *os.File // the run lock, once taken
-	how  int      // syscall.LOCK_SH or LOCK_EX, as taken
-	wait bool     // hold it until the server here is gone (Finish)
+	mu sync.Mutex
+	f  *os.File // this side's group lock, held shared once in
 
-	// up tells whether the server here still serves the prefix (Finish
-	// waits on it); a field for the tests.
-	up func() bool
 	// notice tells the user the package waits for Cellar; a field for the tests.
 	notice func()
-	// poll is how often waits look again.
-	poll time.Duration
 }
 
 var (
@@ -96,20 +109,18 @@ func sessionFor(prefix string) *session {
 	if s := sessions[key]; s != nil {
 		return s
 	}
-	s := &session{pfx: pfx, lockPath: store.RunLock(), probePath: filepath.Join(store.Home(), "probe.lock"),
-		agentPath: store.AgentSocket(), role: ro, notice: noticeWaiting, poll: 200 * time.Millisecond}
-	if ro == inside {
-		s.up = func() bool { return serverOwner(pfx) == localServer }
-	} else {
-		// Anything visible in this /tmp is this side's.
-		s.up = func() bool { return serverUpHere(pfx) }
+	s := &session{pfx: pfx, gate: store.GateLock(), apply: store.ApplyLock(), agentPath: store.AgentSocket(),
+		role: ro, notice: noticeWaiting}
+	s.own, s.other = store.RunLock(), store.OutsideLock()
+	if ro == outside {
+		s.own, s.other = s.other, s.own
 	}
 	sessions[key] = s
 	return s
 }
 
-// Finish releases the run lock, once the server started under it is gone.
-// main calls it before exiting.
+// Finish closes this process's copies of the locks. What it started under
+// them keeps them (see above). main calls it before exiting.
 func Finish() {
 	sessMu.Lock()
 	ss := make([]*session, 0, len(sessions))
@@ -119,28 +130,12 @@ func Finish() {
 	}
 	sessMu.Unlock()
 	for _, s := range ss {
-		s.finish()
-	}
-}
-
-func (s *session) finish() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.f == nil {
-		return
-	}
-	if s.wait {
-		waitWhile(s.up, s.poll)
-	}
-	syscall.Flock(int(s.f.Fd()), syscall.LOCK_UN)
-	s.f.Close()
-	s.f, s.how = nil, 0
-}
-
-// waitWhile returns once cond is false.
-func waitWhile(cond func() bool, every time.Duration) {
-	for cond() {
-		time.Sleep(every)
+		s.mu.Lock()
+		if s.f != nil {
+			s.f.Close() // not LOCK_UN: that would free it for the wine holding it too
+			s.f = nil
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -149,6 +144,49 @@ func openLock(path string) (*os.File, error) {
 		return nil, err
 	}
 	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+}
+
+// flock takes how on f; nb: without waiting.
+func flock(f *os.File, how int, nb bool) error {
+	if nb {
+		how |= syscall.LOCK_NB
+	}
+	for {
+		err := syscall.Flock(int(f.Fd()), how)
+		if !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+	}
+}
+
+// empty tells whether nobody holds path: it can be taken exclusive. Only
+// asked under the gate, so the moment it is held tells nobody anything.
+func empty(path string) (bool, error) {
+	f, err := openLock(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if err := flock(f, syscall.LOCK_EX, true); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil // closing lets go
+}
+
+// gated runs fn holding the gate.
+func (s *session) gated(fn func() error) error {
+	g, err := openLock(s.gate)
+	if err != nil {
+		return err
+	}
+	defer g.Close()
+	if err := flock(g, syscall.LOCK_EX, false); err != nil {
+		return err
+	}
+	return fn()
 }
 
 // routeOf is how a wine command for prefix runs.
@@ -164,153 +202,178 @@ func (s *session) route() (route, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.role == inside {
-		return routeHere, s.takeShared()
+		return routeHere, s.joinInside()
 	}
-	if s.how == syscall.LOCK_EX {
+	if s.f != nil {
 		return routeHere, nil
 	}
-	noted := time.Now().Add(2 * time.Second)
-	for {
-		st, f, err := s.probe(true)
-		if err != nil {
-			return routeHere, err
-		}
-		switch st {
-		case lockFree:
-			// Nothing of the prefix runs anywhere: its server will be ours.
-			s.f, s.how, s.wait = f, syscall.LOCK_EX, true
-			return routeHere, nil
-		case lockShared:
-			return routePackage, nil
-		}
-		// Another cellar on this side has it. Its server, when up, is in
-		// this /tmp and held for until it goes: join it. Not up yet (or no
-		// more), wait for the lock.
-		if serverUpHere(s.pfx) {
-			return routeHere, nil
-		}
-		if !noted.IsZero() && time.Now().After(noted) {
-			fmt.Fprintln(os.Stderr, "cellar: waiting for another cellar working on this prefix")
-			noted = time.Time{}
-		}
-		time.Sleep(s.poll)
+	if !initialized(s.pfx) {
+		return routeHere, ErrNoPrefixYet
 	}
+	joined := false
+	err := s.gated(func() error {
+		free, err := empty(s.other)
+		if err != nil || !free {
+			return err // the package runs: nothing to join
+		}
+		joined = true
+		return s.join()
+	})
+	if err != nil {
+		return routeHere, err
+	}
+	if !joined {
+		return routePackage, nil
+	}
+	return routeHere, nil
 }
 
-// takeShared takes the run lock shared, waiting while a cellar outside
-// holds it.
-func (s *session) takeShared() error {
-	if s.f != nil {
-		return nil
-	}
-	f, err := openLock(s.lockPath)
+// join takes this side's group lock shared; under the gate.
+func (s *session) join() error {
+	f, err := openLock(s.own)
 	if err != nil {
 		return err
 	}
-	// A server already up is another instance's or another command's, held
-	// by its own lock; one coming up after is likely ours to wait for.
-	wait := !s.up()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			f.Close()
-			return err
-		}
-		// A probe holds it for a moment only; tell the user once the wait
-		// is a real one.
-		t := time.AfterFunc(time.Second, s.notice)
-		err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH)
-		t.Stop()
-		if err != nil {
-			f.Close()
-			return err
-		}
-		wait = !s.up()
+	// A package waiting on the gate's far side may hold it exclusive for
+	// a moment (joinInside): wait it out.
+	if err := flock(f, syscall.LOCK_SH, false); err != nil {
+		f.Close()
+		return err
 	}
-	s.f, s.how, s.wait = f, syscall.LOCK_SH, wait
+	s.f = f
 	return nil
 }
 
-type lockState int
-
-const (
-	lockFree   lockState = iota // nobody holds it
-	lockShared                  // the package holds it: it runs
-	lockOther                   // another cellar outside holds it
-)
-
-// probe tells who holds the run lock. It tries exclusive, then shared,
-// which only a lock held exclusive refuses. A probe holds the lock for a
-// moment, which another probe would take for the package running, so
-// probes take turns on a lock of their own (the package takes no part).
-// keep: if free, the lock is returned held exclusive.
-func (s *session) probe(keep bool) (lockState, *os.File, error) {
-	g, err := openLock(s.probePath)
-	if err != nil {
-		return 0, nil, err
+// joinInside joins the package's group, waiting while Cellar's is in, and
+// telling the user so once.
+func (s *session) joinInside() error {
+	if s.f != nil {
+		return nil
 	}
-	defer g.Close()
-	if err := syscall.Flock(int(g.Fd()), syscall.LOCK_EX); err != nil {
-		return 0, nil, err
-	}
-	f, err := openLock(s.lockPath)
-	if err != nil {
-		return 0, nil, err
-	}
-	fd := int(f.Fd())
-	if syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-		if keep {
-			return lockFree, f, nil
+	noticed := false
+	for {
+		joined := false
+		err := s.gated(func() error {
+			free, err := empty(s.other)
+			if err != nil || !free {
+				return err
+			}
+			joined = true
+			return s.join()
+		})
+		if err != nil || joined {
+			return err
 		}
-		f.Close()
-		return lockFree, nil, nil
+		if !noticed {
+			noticed = true
+			s.notice()
+		}
+		// Wait for Cellar's group to empty, then try the gate again: a
+		// new member may have come in meanwhile.
+		o, err := openLock(s.other)
+		if err != nil {
+			return err
+		}
+		err = flock(o, syscall.LOCK_EX, false)
+		o.Close()
+		if err != nil {
+			return err
+		}
 	}
-	defer f.Close()
-	if syscall.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB) == nil {
-		return lockShared, nil, nil
+}
+
+// initialized: the prefix has been set up (system.reg is there).
+func initialized(pfx string) bool {
+	_, err := os.Stat(filepath.Join(pfx, "system.reg"))
+	return err == nil
+}
+
+// inherit hands the group lock this process holds for prefix to cmd, which
+// keeps it (and so do the programs it starts: Wine does not close it) for
+// as long as it runs. Nothing for other prefixes, nor before the lock is
+// taken.
+func inherit(cmd *exec.Cmd, prefix string) {
+	s := sessionFor(prefix)
+	if s == nil {
+		return
 	}
-	return lockOther, nil, nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.f != nil {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, s.f)
+	}
 }
 
 // PackageRunning tells whether the package cellar runs for runs wine now:
-// its cellar holds the run lock shared. Read only: it leaves the lock as
-// it found it. False outside packaged mode.
+// its group (run.lock) has members. Read only. False outside packaged
+// mode.
 func PackageRunning() bool {
 	s := sessionFor(filepath.Join(store.Home(), "pfx"))
 	if s == nil {
 		return false
 	}
+	running := false
+	err := s.gated(func() error {
+		free, err := empty(store.RunLock())
+		running = !free
+		return err
+	})
 	if s.role == inside {
-		// Ourselves among them; ask as a cellar outside would.
-		s = &session{lockPath: s.lockPath, probePath: s.probePath}
-	} else {
+		// Ourselves among them, maybe: anyone but us is not knowable here.
 		s.mu.Lock()
-		held := s.how == syscall.LOCK_EX
-		s.mu.Unlock()
-		if held {
-			return false
+		if s.f != nil {
+			running = true
 		}
+		s.mu.Unlock()
 	}
-	st, _, err := s.probe(false)
-	return err == nil && st == lockShared
+	return err == nil && running
 }
 
 // Hold takes the run lock now, as the next wine command would: what is
 // read of the prefix to decide what to run (a plan) is then not read while
 // the other side changes it. From outside with the package running, it
-// takes nothing; the commands go to the package.
+// takes nothing; the commands go to the package. From outside with no
+// prefix yet, nothing: only reading it is asked, and wine refuses later.
 func Hold(prefix string) error {
 	_, err := routeOf(prefix)
+	if errors.Is(err, ErrNoPrefixYet) {
+		return nil
+	}
 	return err
 }
 
 // Claim takes the prefix for a wine program cellar starts on its own (not
-// through Command): winetricks. A package running has the prefix.
-func Claim(prefix string) error {
+// through Command), such as winetricks, and hands cmd the lock. A package
+// running has the prefix.
+func Claim(prefix string, cmd *exec.Cmd) error {
 	how, err := routeOf(prefix)
 	if err == nil && how == routePackage {
 		return ErrPackageRunning
 	}
+	if err == nil {
+		inherit(cmd, prefix)
+	}
 	return err
+}
+
+// Maintain takes the prefix's apply mutex for a Compute and the Apply that
+// follows it, waiting for another's to end: two applies, from Cellar or
+// the package, never interleave their steps on the prefix and its state.
+// For other prefixes it takes nothing.
+func Maintain(prefix string) (release func(), err error) {
+	s := sessionFor(prefix)
+	if s == nil {
+		return func() {}, nil
+	}
+	f, err := openLock(s.apply)
+	if err != nil {
+		return nil, err
+	}
+	if err := flock(f, syscall.LOCK_EX, false); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // noticeWaiting tells the user, started from the menu with no terminal,

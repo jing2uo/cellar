@@ -26,12 +26,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -106,10 +106,20 @@ type proxyRequest struct {
 	Env  []string `json:"env"`
 	Dir  string   `json:"dir"`
 	// Cross: from another app's sandbox (a cellar outside the package).
-	// Argv[0] is then a tool, wine or wineserver, Env only the prefix's
+	// Argv[0] is then a tool, wine or wineserver, Env a few allowed
 	// variables: crossCommand.
 	Cross bool `json:"cross,omitempty"`
 }
+
+// Limits of the protocol. A peer sending more is not a cellar: it is cut
+// off, before anything its sizes ask for is allocated.
+const (
+	maxRequest = 1 << 20  // the request line: argv, env (all of it, between instances of one app)
+	maxFrame   = 64 << 10 // an output frame; frameWriter splits writes to fit
+)
+
+// errProtocol: the peer broke the framing or its limits.
+var errProtocol = errors.New("agent protocol: bad frame")
 
 func writeFrame(w io.Writer, kind byte, p []byte) error {
 	h := make([]byte, 5, 5+len(p))
@@ -119,14 +129,37 @@ func writeFrame(w io.Writer, kind byte, p []byte) error {
 	return err
 }
 
-func readFrame(r io.Reader) (byte, []byte, error) {
+// readFrame reads a frame of at most max bytes.
+func readFrame(r io.Reader, max int) (byte, []byte, error) {
 	var h [5]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
 		return 0, nil, err
 	}
-	p := make([]byte, binary.BigEndian.Uint32(h[1:]))
+	n := binary.BigEndian.Uint32(h[1:])
+	if n > uint32(max) {
+		return h[0], nil, errProtocol
+	}
+	p := make([]byte, n)
 	_, err := io.ReadFull(r, p)
 	return h[0], p, err
+}
+
+// readRequest reads the request line, of at most maxRequest bytes.
+func readRequest(br *bufio.Reader) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if len(line)+len(chunk) > maxRequest {
+			return nil, errProtocol
+		}
+		line = append(line, chunk...)
+		if err == nil {
+			return line, nil
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return nil, err
+		}
+	}
 }
 
 // frameWriter sends a stream as frames. A client gone is not the command's
@@ -140,7 +173,11 @@ type frameWriter struct {
 func (w frameWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	writeFrame(w.conn, w.kind, p)
+	for rest := p; len(rest) > 0; {
+		n := min(len(rest), maxFrame)
+		writeFrame(w.conn, w.kind, rest[:n])
+		rest = rest[n:]
+	}
 	return len(p), nil
 }
 
@@ -152,12 +189,15 @@ func (w frameWriter) Write(p []byte) (int, error) {
 // waits for the server to go, so programs the run leaves behind stay
 // manageable from other instances. With the server foreign it serves
 // nothing.
-func (r *Runner) Serve(prefix string) (done func(linger bool)) {
+// prefixEnv gives the prefix's [env] as cellar.toml has it now: a command
+// from outside runs with it, not with variables the outside sends.
+func (r *Runner) Serve(prefix string, prefixEnv func() map[string]string) (done func(linger bool)) {
 	stop := make(chan struct{})
 	var (
 		mu      sync.Mutex
 		ls      []net.Listener
 		cleanup []func()
+		active  sync.WaitGroup // commands taken, not answered yet
 	)
 	data := ""
 	if s := sessionFor(prefix); s != nil && s.role == inside {
@@ -204,7 +244,8 @@ func (r *Runner) Serve(prefix string) (done func(linger bool)) {
 							if err != nil {
 								return
 							}
-							go r.serveConn(c, prefix)
+							active.Add(1)
+							go func() { defer active.Done(); r.serveConn(c, prefix, prefixEnv) }()
 						}
 					}()
 				}
@@ -235,6 +276,12 @@ func (r *Runner) Serve(prefix string) (done func(linger bool)) {
 				f()
 			}
 			mu.Unlock()
+			// A command taken is answered before cellar goes: one that
+			// ended the server (wineboot -k from outside) ends the
+			// linger above while its exit code is still to be sent.
+			if linger {
+				active.Wait()
+			}
 		})
 	}
 }
@@ -263,10 +310,10 @@ func listenData(path string) (net.Listener, func(), error) {
 	}, nil
 }
 
-func (r *Runner) serveConn(c net.Conn, prefix string) {
+func (r *Runner) serveConn(c net.Conn, prefix string, prefixEnv func() map[string]string) {
 	defer c.Close()
 	br := bufio.NewReader(c)
-	line, err := br.ReadBytes('\n')
+	line, err := readRequest(br)
 	if err != nil {
 		return
 	}
@@ -282,8 +329,10 @@ func (r *Runner) serveConn(c net.Conn, prefix string) {
 	cmd := exec.Command(req.Argv[0], req.Argv[1:]...)
 	cmd.Env, cmd.Dir = req.Env, req.Dir
 	if req.Cross {
-		cmd = r.crossCommand(prefix, req)
+		cmd = r.crossCommand(prefix, req, prefixEnv)
 	}
+	// It runs in this side's group: it holds the run lock (lock.go).
+	inherit(cmd, prefix)
 	cmd.Stdout = frameWriter{&mu, c, frameStdout}
 	cmd.Stderr = frameWriter{&mu, c, frameStderr}
 	// Programs it starts inherit its output; past its own exit, stop
@@ -296,13 +345,14 @@ func (r *Runner) serveConn(c net.Conn, prefix string) {
 	} else {
 		go func() {
 			for {
-				kind, p, err := readFrame(br)
-				if err != nil {
+				// Only signals come this way, a byte each; anything else
+				// ends the conversation (the command runs on).
+				kind, p, err := readFrame(br, 1)
+				if err != nil || kind != frameSignal || len(p) != 1 {
+					c.Close()
 					return
 				}
-				if kind == frameSignal && len(p) == 1 {
-					cmd.Process.Signal(syscall.Signal(p[0]))
-				}
+				cmd.Process.Signal(syscall.Signal(p[0]))
 			}
 		}()
 		cmd.Wait()
@@ -318,11 +368,21 @@ func (r *Runner) serveConn(c net.Conn, prefix string) {
 	mu.Unlock()
 }
 
-// crossCommand is a request from another app's sandbox. Its paths and much
-// of its environment mean nothing here: the program is named by tool and
-// is this side's (r), the environment this agent's own with the prefix's
-// variables over it, and a directory not here falls back to the prefix.
-func (r *Runner) crossCommand(prefix string, req proxyRequest) *exec.Cmd {
+// crossCommand is a request from another app's sandbox. Its paths and its
+// environment mean nothing here: the program is named by tool and is this
+// side's (r), the environment this agent's own with the prefix's [env]
+// (prefixEnv, from cellar.toml as this side reads it) and the few
+// variables crossVar allows over it, and a directory not here falls back
+// to the prefix.
+//
+// The agent is not a security boundary, and does not try to be one: Cellar
+// is our own app, and whoever can reach this socket can write the prefix
+// and the package's data directory anyway. Taking only a wine tool and an
+// allow-list of variables is about running wine correctly in this sandbox
+// (no paths or loader settings from the other one), not about what the
+// other side may do. Not starting the package's own apps from outside is a
+// matter for the CLI there (run --exe), for the user's sake.
+func (r *Runner) crossCommand(prefix string, req proxyRequest, prefixEnv func() map[string]string) *exec.Cmd {
 	bin := ""
 	switch req.Argv[0] {
 	case "wine":
@@ -335,8 +395,11 @@ func (r *Runner) crossCommand(prefix string, req proxyRequest) *exec.Cmd {
 		cmd.Err = fmt.Errorf("not a wine tool: %q", req.Argv[0])
 	}
 	env := map[string]string{}
+	if prefixEnv != nil {
+		maps.Copy(env, prefixEnv())
+	}
 	for _, kv := range req.Env {
-		if k, v, ok := strings.Cut(kv, "="); ok && !sandboxVar(k) {
+		if k, v, ok := strings.Cut(kv, "="); ok && crossVar(k) {
 			env[k] = v
 		}
 	}
@@ -349,38 +412,24 @@ func (r *Runner) crossCommand(prefix string, req proxyRequest) *exec.Cmd {
 }
 
 // crossEnv is what of a cellar's environment goes with a wine command into
-// another app's sandbox: the prefix's own variables (keep: those Command
-// was given), Wine's and the locale's; not those of the sandbox it runs in
-// (sandboxVar).
-func crossEnv(environ, keep []string) []string {
+// another app's sandbox: crossVar's.
+func crossEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
-		k, _, _ := strings.Cut(kv, "=")
-		if sandboxVar(k) {
-			continue
-		}
-		if slices.Contains(keep, k) || strings.HasPrefix(k, "WINE") || strings.HasPrefix(k, "LC_") || k == "LANG" || k == "LANGUAGE" {
+		if k, _, _ := strings.Cut(kv, "="); crossVar(k) {
 			out = append(out, kv)
 		}
 	}
 	return out
 }
 
-// sandboxVar names a variable that belongs to the sandbox it is set in:
-// paths there, or Wine's paths (the agent runs its own Wine on its own
-// prefix).
-func sandboxVar(k string) bool {
-	switch k {
-	case "PATH", "HOME", "TMPDIR", "PWD", "OLDPWD", "SHELL", "DISPLAY", "XAUTHORITY",
-		"WINE", "WINESERVER", "WINELOADER", "WINEDLLPATH", "WINEPREFIX":
-		return true
-	}
-	for _, p := range []string{"LD_", "XDG_", "FLATPAK_", "DBUS_", "WAYLAND_", "PULSE_", "GIO_", "GTK_", "CELLAR_"} {
-		if strings.HasPrefix(k, p) {
-			return true
-		}
-	}
-	return false
+// crossVar is the allow-list of variables a command from outside brings:
+// what the cellar outside chose for this one command (Wine's debug
+// channels and DLL overrides, set per command, as wineboot's) and the
+// locale, which cellar.toml's locale sets in both. The rest of the
+// prefix's [env] the agent reads itself.
+func crossVar(k string) bool {
+	return k == "WINEDEBUG" || k == "WINEDLLOVERRIDES" || k == "LANG" || k == "LANGUAGE" || strings.HasPrefix(k, "LC_")
 }
 
 // ErrNoAgent is what a wine command for a server in another instance
@@ -389,11 +438,11 @@ var ErrNoAgent = errors.New("this prefix's Wine runs in another cellar instance 
 
 // Proxy is `cellar wine-proxy`: it runs argv through an agent of the
 // server WINEPREFIX names, relaying output, signals and the exit code.
-// `cellar wine-proxy --agent <socket> --keep <vars> <tool> args...` hands
-// it to a package's agent from outside the package (Command).
+// `cellar wine-proxy --agent <socket> <tool> args...` hands it to a
+// package's agent from outside the package (Command).
 func Proxy(argv []string) int {
-	if len(argv) >= 5 && argv[0] == "--agent" && argv[2] == "--keep" {
-		return proxyCross(argv[1], os.Environ(), strings.Split(argv[3], ","), argv[4:], os.Stdout, os.Stderr)
+	if len(argv) >= 3 && argv[0] == "--agent" {
+		return proxyCross(argv[1], os.Environ(), argv[2:], os.Stdout, os.Stderr)
 	}
 	if len(argv) == 0 {
 		return 2
@@ -420,9 +469,9 @@ func Proxy(argv []string) int {
 // proxyCross runs a wine tool through the package's agent at sock. The
 // package took the run lock a moment before its server (and so its agent)
 // comes up: a missing agent is waited for a little.
-func proxyCross(sock string, environ, keep, argv []string, stdout, stderr io.Writer) int {
+func proxyCross(sock string, environ, argv []string, stdout, stderr io.Writer) int {
 	dir, _ := os.Getwd()
-	req, _ := json.Marshal(proxyRequest{Argv: argv, Env: crossEnv(environ, keep), Dir: dir, Cross: true})
+	req, _ := json.Marshal(proxyRequest{Argv: argv, Env: crossEnv(environ), Dir: dir, Cross: true})
 	deadline := time.Now().Add(agentWait)
 	for {
 		c, err := dialUnix(sock, time.Second)
@@ -458,7 +507,7 @@ func proxyOn(c net.Conn, req []byte, stdout, stderr io.Writer) (int, bool) {
 		}
 	}()
 	for {
-		kind, p, err := readFrame(c)
+		kind, p, err := readFrame(c, maxFrame)
 		if err != nil {
 			fmt.Fprintln(stderr, "cellar: the agent running this command went away")
 			return 125, true

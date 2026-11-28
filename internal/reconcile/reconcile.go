@@ -853,10 +853,6 @@ func winetricksDone(pfx string) map[string]bool {
 }
 
 func (pl *Plan) winetricks(verb string, log func(string)) error {
-	// winetricks starts wine itself, past Command: take the prefix first.
-	if err := runner.Claim(pl.p.Pfx); err != nil {
-		return err
-	}
 	wt, err := runner.Winetricks()
 	if err != nil {
 		return err
@@ -869,6 +865,11 @@ func (pl *Plan) winetricks(verb string, log func(string)) error {
 	env["WINETRICKS_LATEST_VERSION_CHECK"] = "disabled"
 	cmd := exec.Command(wt, "-q", verb)
 	cmd.Env = pl.r.Environ(pl.p.Pfx, env)
+	// winetricks starts wine itself, past Command: take the prefix, and
+	// hand it the lock.
+	if err := runner.Claim(pl.p.Pfx, cmd); err != nil {
+		return err
+	}
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 	var tailBuf []string
