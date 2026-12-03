@@ -59,7 +59,8 @@ jobs:
 
       - name: Packages
         run: |
-          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          # nfpm may want a newer Go than go.mod: let this install fetch it.
+          GOTOOLCHAIN=auto go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
           for p in deb rpm archlinux; do
             "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p "$p" -t dist/
           done
