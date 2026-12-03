@@ -812,6 +812,45 @@ func (s *Service) Delete(name string) error {
 	return noAgent(appmgr.DeletePrefix(p))
 }
 
+// PlanRename is what renaming the prefix would do, for the GUI to confirm.
+func (s *Service) PlanRename(name, newName string) (*appmgr.RenamePlan, error) {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return nil, errors.New(tr("应用包的 prefix 以包名命名，不能改名", "A package's prefix is named after the package and cannot be renamed"))
+	}
+	if s.tasks.running(name) != "" {
+		return nil, errors.New(tr("这个 prefix 还有任务在跑，等它结束再改名", "This prefix still has a running task; wait for it to finish before renaming it"))
+	}
+	p, err := store.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := appmgr.PlanRename(p, newName)
+	return plan, renameErr(err)
+}
+
+func renameErr(err error) error {
+	if errors.Is(err, appmgr.ErrPrefixBusy) {
+		return errors.New(tr("这个 prefix 里还有程序在运行，先结束它们再改名", "Programs still run in this prefix; end them before renaming it"))
+	}
+	return err
+}
+
+// RenamePrefix gives the prefix a new name; nothing may run in it.
+func (s *Service) RenamePrefix(name, newName string) error {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return errors.New(tr("应用包的 prefix 以包名命名，不能改名", "A package's prefix is named after the package and cannot be renamed"))
+	}
+	if s.tasks.running(name) != "" {
+		return errors.New(tr("这个 prefix 还有任务在跑，等它结束再改名", "This prefix still has a running task; wait for it to finish before renaming it"))
+	}
+	p, err := store.Open(name)
+	if err != nil {
+		return err
+	}
+	_, err = appmgr.RenamePrefix(s.self, p, newName)
+	return renameErr(err)
+}
+
 func (s *Service) Task(id string) (Task, error) {
 	t, ok := s.tasks.get(id)
 	if !ok {

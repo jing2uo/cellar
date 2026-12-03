@@ -39,6 +39,8 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      then applies: wineboot and fonts)
   cellar list
   cellar rm <prefix> [--yes]         delete it and everything installed in it
+  cellar mv <prefix> <new-name> [--yes]   rename it: its directory moves, its launchers follow;
+                                     nothing may run in it
   cellar inspect <prefix>            effective config, defaults merged in
   cellar plan <prefix> [--force]     what apply would change
   cellar apply <prefix> [--force] [--kill]   --kill: end what runs in it first, if a step needs that
@@ -108,7 +110,7 @@ func main() {
 		os.Exit(2)
 	}
 	cmds := map[string]func([]string) error{
-		"new": cmdNew, "create": cmdNew, "rm": cmdRm, "list": cmdList, "inspect": cmdInspect, "plan": cmdPlan,
+		"new": cmdNew, "create": cmdNew, "rm": cmdRm, "mv": cmdMv, "rename": cmdMv, "list": cmdList, "inspect": cmdInspect, "plan": cmdPlan,
 		"apply": cmdApply, "config": cmdConfig, "deps": cmdDeps, "fonts": cmdFonts, "revert": cmdRevert, "run": cmdRun, "logs": cmdLogs, "kill": cmdKill, "ps": cmdPs, "block": cmdBlock,
 		"desktop": cmdDesktop, "import": cmdImport, "app": cmdApp, "runner": cmdRunner,
 		"gui": func(a []string) error {
@@ -396,6 +398,54 @@ func cmdRm(args []string) error {
 		fmt.Println("removed", p.Dir)
 	}
 	return nil
+}
+
+func cmdMv(args []string) error {
+	fs := flag.NewFlagSet("mv", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "do not ask")
+	pos, _, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("usage: cellar mv <prefix> <new-name> [--yes]")
+	}
+	p, err := store.Open(pos[0])
+	if err != nil {
+		return err
+	}
+	plan, err := appmgr.PlanRename(p, pos[1])
+	if err != nil {
+		return err
+	}
+	if plan == nil {
+		return fmt.Errorf("prefix is already called %q", p.Name)
+	}
+	if !*yes && !jsonOut {
+		fmt.Printf("Rename prefix %q to %q:\n", plan.From, plan.To)
+		fmt.Printf("  move   %s\n      -> %s\n", plan.FromDir, plan.ToDir)
+		if len(plan.Launchers) > 0 {
+			fmt.Printf("  rewrite the menu launchers of %s (cellar-%s-*.desktop -> cellar-%s-*.desktop)\n",
+				strings.Join(plan.Launchers, ", "), plan.From, plan.To)
+		}
+		fmt.Printf("  commands and scripts that call it %q need the new name\n", plan.From)
+		fmt.Println("  inside the Wine prefix nothing changes; run logs come along")
+		fmt.Print("Continue? [Y/n] ")
+		var answer string
+		fmt.Scanln(&answer)
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "" && a != "y" && a != "yes" {
+			return errors.New("aborted (--yes skips the question)")
+		}
+	}
+	np, err := appmgr.RenamePrefix(selfBin(), p, plan.To)
+	if np != nil {
+		if jsonOut {
+			emit(map[string]any{"renamed": p.Name, "name": np.Name, "dir": np.Dir, "launchers": plan.Launchers})
+		} else {
+			fmt.Printf("renamed %s to %s\n", p.Name, np.Name)
+		}
+	}
+	return err
 }
 
 // listRow is a prefix as `list` gives it; the GUI's sidebar row.
