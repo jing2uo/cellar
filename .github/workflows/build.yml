@@ -2,6 +2,8 @@
 #   cellar      GUI (Wails v3, GTK 4 / WebKitGTK 6), built on debian:sid so it
 #               links nothing newer than org.gnome.Platform//51 provides
 #   cellar-cli  static nogui launcher, the one FlatPark wine packages ship
+# and packages the GUI binary as .deb, .rpm and Arch .pkg.tar.zst with their
+# distributions' dependencies (packaging/nfpm.yaml).
 # release.yml calls it with the version of the release being cut; otherwise
 # the version comes from scripts/version.sh.
 name: build
@@ -55,10 +57,20 @@ jobs:
           go build -tags production -trimpath \
             -ldflags="-s -w -X main.version=$VERSION" -o dist/cellar .
 
+      - name: Packages
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          for p in deb rpm archlinux; do
+            "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p "$p" -t dist/
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: cellar-linux-x86_64
           path: |
             dist/cellar
             dist/cellar-cli
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pkg.tar.zst
           if-no-files-found: error

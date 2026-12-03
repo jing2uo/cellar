@@ -1,0 +1,67 @@
+# .deb, .rpm and Arch packages of the GUI binary (which carries the full
+# CLI), built by build.yml: VERSION=... nfpm package -f packaging/nfpm.yaml
+# -p deb|rpm|archlinux -t dist/. Paths are relative to the repo root.
+#
+# The binary is built on debian:sid but links glibc 2.38 symbols at most;
+# with these dependencies every GTK / WebKitGTK symbol it uses resolves on
+# Debian 13, Ubuntu 24.04, Fedora 43 and Arch (checked with ldd -r).
+name: cellar
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: semver
+section: otherosfs
+priority: optional
+maintainer: Komh <mail@guojing.io>
+vendor: FlatPark
+homepage: https://github.com/jing2uo/cellar
+license: GPL-3.0-only
+description: |
+  Wine prefix manager, each prefix described by one declarative file.
+  cellar keeps Wine prefixes in the state their cellar.toml describes:
+  runner, locale, fonts, Windows version, DPI, drives, winetricks verbs
+  and apps. A GUI and a CLI edit the same file.
+
+contents:
+  - src: dist/cellar
+    dst: /usr/bin/cellar
+    file_info:
+      mode: 0755
+  - src: packaging/flatpak/org.flatpark.Cellar.desktop
+    dst: /usr/share/applications/org.flatpark.Cellar.desktop
+  - src: packaging/flatpak/org.flatpark.Cellar.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/org.flatpark.Cellar.svg
+  - src: LICENSE
+    dst: /usr/share/licenses/cellar/LICENSE
+    packager: archlinux
+
+# GTK 4 and WebKitGTK 6 for the GUI; 7-Zip and cabextract unpack installers
+# and fonts and serve winetricks. Wine itself is optional: cellar can
+# download a runner.
+depends:
+  - libgtk-4-1
+  - libwebkitgtk-6.0-4
+  - 7zip
+  - cabextract
+recommends:
+  - wine
+
+overrides:
+  rpm:
+    depends:
+      - gtk4
+      - webkitgtk6.0
+      - 7zip
+      - cabextract
+  archlinux:
+    depends:
+      - gtk4
+      - webkitgtk-6.0
+      - 7zip
+      - cabextract
+    recommends:
+      - "wine: the system Wine as a runner"
+
+rpm:
+  summary: Wine prefix manager, each prefix described by one declarative file
+  group: Applications/Emulators

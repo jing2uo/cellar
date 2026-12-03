@@ -1,5 +1,5 @@
 # Cuts a GitHub Release with the two binaries, for FlatPark's extra-data to
-# fetch. Either run it from the Actions tab and pick the bump - the version is
+# fetch, and the .deb, .rpm and Arch packages. Either run it from the Actions tab and pick the bump - the version is
 # the latest v* tag plus that bump, and the tag is created on the run's commit
 # - or push a vX.Y.Z tag yourself.
 name: release
@@ -68,11 +68,12 @@ jobs:
           cd dist
           mv cellar cellar-x86_64
           mv cellar-cli cellar-cli-x86_64
-          sha256sum cellar-x86_64 cellar-cli-x86_64 > SHA256SUMS
+          files="cellar-x86_64 cellar-cli-x86_64 $(ls *.deb *.rpm *.pkg.tar.zst)"
+          sha256sum $files > SHA256SUMS
           # Creates the tag on this commit when the run was a manual one.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
-            cellar-x86_64 cellar-cli-x86_64 SHA256SUMS
+            $files SHA256SUMS
 
   # Tells FlatPark the release is live, so it pins and publishes the new
   # version right away. The release is created above with GITHUB_TOKEN, which
