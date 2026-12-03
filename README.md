@@ -39,28 +39,53 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
 
 ## Install
 
-[Releases](https://github.com/jing2uo/cellar/releases) carry two x86_64
-binaries, with their `SHA256SUMS`:
+### Flatpak
+
+The Flatpak, [`org.flatpark.Cellar`](https://flatpark.org/apps/org.flatpark.Cellar/),
+is on [FlatPark](https://flatpark.org) and brings everything it needs. It
+brings no Wine of its own: it uses `org.winehq.Wine` from Flathub when
+installed, or downloads a runner.
+
+```sh
+# Adds the flatpark remote too. Installs system-wide; add --user for your account only.
+flatpak install https://dl.flatpark.org/org.flatpark.Cellar.flatpakref
+flatpak install flathub org.winehq.Wine//stable-26.08   # optional
+```
+
+### Packages
+
+[Releases](https://github.com/jing2uo/cellar/releases/latest) carry x86_64
+packages for Debian / Ubuntu (`.deb`), Fedora (`.rpm`) and Arch Linux
+(`.pkg.tar.zst`). Install the downloaded file with the package manager
+(`apt install ./cellar_*.deb`, `dnf install ./cellar-*.rpm`,
+`pacman -U cellar-*.pkg.tar.zst`) and it brings in the dependencies below.
+They are tested on Debian 13, Ubuntu 24.04, Fedora 43 and Arch; older
+releases lack WebKitGTK 6.
+
+### Binaries
+
+Releases also carry two bare x86_64 binaries, with their `SHA256SUMS`:
 
 - `cellar-x86_64`: the GUI (Wails v3, GTK 4 / WebKitGTK 6) plus the full CLI
 - `cellar-cli-x86_64`: a static, GUI-less build of the CLI
 
-Both want 7-Zip (`7zz`, or `7z` from Debian's `7zip` or p7zip) and `cabextract` on
-`PATH`: 7-Zip unpacks installers and Microsoft's core fonts (cabextract does
-those too), winetricks verbs need cabextract. The Flatpak brings both.
-
 Builds of every commit are attached to the
 [CI runs](https://github.com/jing2uo/cellar/actions/workflows/build.yml).
 
-The Flatpak, [`org.flatpark.Cellar`](https://flatpark.org/apps/org.flatpark.Cellar/),
-is on [FlatPark](https://flatpark.org). It brings no Wine of its own: it
-uses `org.winehq.Wine` from Flathub when installed, or downloads a runner.
+### Dependencies
 
-```sh
-flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
-flatpak --user install flatpark org.flatpark.Cellar
-flatpak --user install flathub org.winehq.Wine//stable-26.08   # optional
-```
+What the packages pull in, and what the binaries need installed:
+
+| | Debian / Ubuntu | Fedora | Arch Linux |
+|---|---|---|---|
+| GTK 4 (GUI only) | `libgtk-4-1` | `gtk4` | `gtk4` |
+| WebKitGTK 6 (GUI only) | `libwebkitgtk-6.0-4` | `webkitgtk6.0` | `webkitgtk-6.0` |
+| 7-Zip | `7zip` | `7zip` | `7zip` |
+| cabextract | `cabextract` | `cabextract` | `cabextract` |
+
+7-Zip (`7zz`, or `7z`, p7zip's too) unpacks installers and Microsoft's core
+fonts; winetricks verbs need cabextract. Wine is optional (`wine`, recommended
+by the packages): cellar can use the system Wine or download a runner.
 
 ## Usage
 
