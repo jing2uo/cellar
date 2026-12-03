@@ -290,6 +290,9 @@ func Runs(p *store.Prefix) ([]Meta, error) {
 		}
 		var m Meta
 		if json.Unmarshal(b, &m) == nil {
+			// Where the log is now: meta.json has the path it was written
+			// at, which a renamed prefix no longer has.
+			m.Log = filepath.Join(p.RunsDir(), e.Name(), "wine.log")
 			out = append(out, m)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/jing2uo/cellar/internal/config"
 	"github.com/jing2uo/cellar/internal/desktop"
+	"github.com/jing2uo/cellar/internal/prefs"
 	"github.com/jing2uo/cellar/internal/runner"
 	"github.com/jing2uo/cellar/internal/store"
 	"github.com/jing2uo/cellar/internal/winapp"
@@ -244,4 +245,91 @@ func DeletePrefix(p *store.Prefix) error {
 		}
 	}
 	return os.RemoveAll(p.Dir)
+}
+
+// ErrPrefixBusy: a prefix is renamed only with nothing running in it.
+var ErrPrefixBusy = errors.New("programs still run in this prefix; end them first (cellar kill)")
+
+// RenamePlan is what renaming a prefix does, to show before it is done.
+type RenamePlan struct {
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	FromDir   string   `json:"from_dir"`
+	ToDir     string   `json:"to_dir"`
+	Launchers []string `json:"launchers"` // app ids whose menu launcher is rewritten
+}
+
+// PlanRename checks a rename can be done and tells what it would do; an
+// unchanged name gives a nil plan.
+func PlanRename(p *store.Prefix, name string) (*RenamePlan, error) {
+	if p.Packaged {
+		return nil, fmt.Errorf("packaged prefixes are named after their package")
+	}
+	name = strings.TrimSpace(name)
+	if name == p.Name {
+		return nil, nil
+	}
+	if err := store.CheckName(name); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(store.PrefixesDir(), name)
+	if _, err := os.Lstat(dir); err == nil {
+		return nil, fmt.Errorf("prefix %q already exists", name)
+	}
+	if runner.ServerUp(p.Pfx) {
+		return nil, ErrPrefixBusy
+	}
+	return &RenamePlan{From: p.Name, To: name, FromDir: p.Dir, ToDir: dir, Launchers: desktop.Installed(p)}, nil
+}
+
+// RenamePrefix gives a prefix a new name: its directory moves, and with it
+// its launchers (named after the prefix, and calling it by name) and its
+// place in the sidebar's order. Nothing inside the Wine prefix records where
+// it is, so it needs no change; a move within one filesystem also keeps the
+// directory's inode, the wineserver's key. What runs in the prefix has the
+// old path open, so the rename waits until nothing does.
+func RenamePrefix(cellarBin string, p *store.Prefix, name string) (*store.Prefix, error) {
+	plan, err := PlanRename(p, name)
+	if err != nil {
+		return nil, err
+	}
+	if plan == nil {
+		return p, nil
+	}
+	name, dir, launchers := plan.To, plan.ToDir, plan.Launchers
+	if err := os.Rename(p.Dir, dir); err != nil {
+		return nil, err
+	}
+	np, err := store.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	// A name written in the file (an import may carry one) follows.
+	if c, err := config.Load(np.Config); err == nil && c.Name != "" {
+		if e, err := config.Edit(np.Config); err == nil {
+			e.Set("name", config.Literal(name))
+			e.Save()
+		}
+	}
+	pr := prefs.Load()
+	if i := slices.Index(pr.UI.Order, p.Name); i >= 0 {
+		pr.UI.Order[i] = name
+		prefs.Save(pr)
+	}
+	// The launchers last: a failure there leaves the prefix renamed, the
+	// launchers fixed by turning them off and on.
+	c, err := np.Load()
+	if err != nil {
+		return np, err
+	}
+	var errs []error
+	for _, id := range launchers {
+		desktop.Remove(p, id)
+		if i := slices.IndexFunc(c.Apps, func(a config.App) bool { return a.ID == id }); i >= 0 {
+			if _, err := desktop.Install(cellarBin, np, &c.Apps[i]); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return np, errors.Join(errs...)
 }

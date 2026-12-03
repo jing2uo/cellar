@@ -250,10 +250,11 @@ function toast(msg, bad = false) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.className = "", bad ? 6000 : 2500);
 }
 const fail = (e) => toast(String((e && e.message) || e), true);
-function ask(title, value = null) {
+// detail is HTML put under the title.
+function ask(title, value = null, detail = "") {
   return new Promise((resolve) => {
     const d = $("#dlg2");
-    d.innerHTML = `<b>${esc(title)}</b>${value !== null ? `<input id="v" value="${esc(value)}">` : ""}
+    d.innerHTML = `<b>${esc(title)}</b>${detail}${value !== null ? `<input id="v" value="${esc(value)}">` : ""}
       <div class="row"><button id="no">${t("取消")}</button><button id="ok" class="primary">${t("确定")}</button></div>`;
     const done = (v) => { d.close(); resolve(v); };
     d.querySelector("#no").onclick = () => done(null);
@@ -478,6 +479,25 @@ const refreshRuns = (name, ms) => setTimeout(() => { if (sel === name) showRuns(
 function prefixMenu(name) {
   const tool = (x) => async () => { try { await call("Launch", name, "", x); } catch (e) { fail(e); } refreshRuns(name, 3000); };
   // A package's prefix goes with the package.
+  const ren = isPkg(rowOf(name)) ? [] : [[t("改名"), async () => {
+      const to = await ask(t("prefix 新名称（字母、数字、. _ -）"), name);
+      if (!to || to === name) return;
+      let plan;
+      try { plan = await call("PlanRename", name, to); } catch (e) { fail(e); return; }
+      const li = (x) => `<li>${x}</li>`;
+      const detail = `<ul class="meta" style="display:block; margin: 10px 0 0; padding-left: 18px; line-height: 1.7">${[
+        t("数据目录 {0} 移到 {1}", `<code>${esc(plan.from_dir)}</code>`, `<code>${esc(plan.to_dir)}</code>`),
+        plan.launchers.length ? t("重建 {0} 个应用的菜单启动器：{1}", plan.launchers.length, esc(plan.launchers.join(t("、")))) : t("没有菜单启动器要重建"),
+        t("运行记录随目录一起移动；Wine prefix 内部不需要改动"),
+        t("调用 {0} 的命令和脚本要换成新名字", `<code>${esc(name)}</code>`),
+      ].map(li).join("")}</ul>`;
+      if (!await ask(t("把 prefix {0} 改名为 {1}？", name, to), null, detail)) return;
+      try {
+        await call("RenamePrefix", name, to);
+        if (sel === name) { sel = to; history.replaceState(null, "", "#" + encodeURIComponent(to)); }
+        toast(t("已改名为 {0}", to)); await load();
+      } catch (e) { fail(e); }
+    }]];
   const del = isPkg(rowOf(name)) ? [] : [[t("删除 prefix"), async () => {
       if (!await ask(t("删除 prefix {0}？里面的程序和数据会一并删除，无法恢复。", name))) return;
       try {
@@ -492,7 +512,7 @@ function prefixMenu(name) {
     [t("Wine 设置"), tool("winecfg")], [t("控制面板"), tool("control")], [t("注册表"), tool("regedit")], [t("文件管理器"), tool("explorer")],
     [t("命令行"), tool("wineconsole")], [t("任务管理器"), tool("taskmgr")], [t("内置程序"), () => runExe(name)], null,
     [t("结束所有进程"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
-    ...del,
+    ...ren, ...del,
   ];
 }
 function openMenu(items, x, y) {
