@@ -32,7 +32,10 @@ body {
   -webkit-user-select: none; user-select: none;
 }
 aside { width: 240px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.brand { padding: 18px 18px 10px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
+/* The brand row and the bar over the content are the window's title bar
+   (titlebar.go hides GTK's): both 46px high, as a GNOME header bar is, and
+   they drag the window (--wails-draggable). */
+.brand { height: 46px; flex: none; padding: 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
 .brand img { width: 24px; height: 24px; }
 .list { flex: 1; overflow: auto; padding: 4px 8px; }
 .group { color: var(--mute); font-size: 12px; padding: 12px 10px 4px; }
@@ -53,7 +56,24 @@ aside { width: 240px; background: var(--side); border-right: 1px solid var(--lin
 button.withico { gap: 6px; }
 .ico { width: 16px; height: 16px; flex: none; }
 .sys { padding: 6px 8px; border-top: 1px solid var(--line); }
-main { flex: 1; min-width: 0; overflow: auto; padding: 28px 32px; }
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* The bar over the content: flat until the page scrolls under it, then a
+   line, and the page's name once its heading has gone. */
+.topbar { height: 46px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
+  padding: 0 48px; border-bottom: 1px solid transparent; transition: border-color .15s; }
+.topbar.scrolled { border-bottom-color: var(--line); }
+.top-title { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13.5px; font-weight: 650; white-space: nowrap;
+  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; pointer-events: none; }
+.top-title span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.top-title img { width: 20px; height: 20px; object-fit: contain; flex: none; }
+.topbar.titled .top-title { opacity: 1; transform: none; }
+/* GNOME's close button: a round grey button with a cross. */
+.winclose { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
+  border: none; border-radius: 50%; display: grid; place-items: center; color: var(--text);
+  background: color-mix(in srgb, var(--text) 10%, transparent); }
+.winclose:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
+.winclose:active { background: color-mix(in srgb, var(--text) 24%, transparent); }
+main { flex: 1; min-height: 0; overflow: auto; padding: 6px 32px 28px; }
 h1 { margin: 0; font-size: 22px; font-weight: 650; }
 .meta { color: var(--mute); margin-top: 4px; word-break: break-all; display: flex; gap: 14px; flex-wrap: wrap; }
 .head { flex-wrap: wrap; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
@@ -206,11 +226,17 @@ table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 </head>
 <body>
 <aside>
-  <div class="brand"><img src="logo.svg" alt="">Cellar</div>
+  <div class="brand" style="--wails-draggable:drag"><img src="logo.svg" alt="">Cellar</div>
   <div class="list" id="list"></div>
   <div class="sys" id="sys"></div>
 </aside>
-<main id="main"><div class="welcome">…</div></main>
+<div class="content">
+  <header class="topbar" id="top" style="--wails-draggable:drag">
+    <span class="top-title" id="top-title"></span>
+    <button class="winclose" id="winclose" style="--wails-draggable:no-drag"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </header>
+  <main id="main"><div class="welcome">…</div></main>
+</div>
 
 <dialog id="dlg"></dialog>
 <dialog id="dlg2"></dialog>
@@ -218,7 +244,7 @@ table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 <div class="menu" id="ctx" role="menu" hidden></div>
 
 <script type="module">
-import { Call } from "/wails/runtime.js";
+import { Call, Window } from "/wails/runtime.js";
 import { t, setLang, LANG_NAMES } from "./i18n.js";
 const S = "github.com/jing2uo/cellar/internal/gui.Service.";
 const call = (m, ...a) => Call.ByName(S + m, ...a);
@@ -278,6 +304,8 @@ async function load(force = true) {
   env = e; prefixes = ps; bottles = bs; cellars = cs;
   setLang(env.lang);
   applyTheme(env.theme);
+  $("#winclose").title = t("关闭");
+  $("#winclose").setAttribute("aria-label", t("关闭"));
   if (!sel && location.hash.length > 1) { sel = decodeURIComponent(location.hash.slice(1)); if (sel === "runners") { sel = SETTINGS; setTab = "runner"; } }
   if (!sel && prefixes.length) sel = prefixes[0].name;
   renderList();
@@ -1516,6 +1544,30 @@ async function newPrefix() {
     };
   });
 }
+
+// The title bar: the brand row and the bar over the content drag the
+// window (--wails-draggable), a double click on them maximises it, as on a
+// GNOME header bar (Wails does that only on macOS), and the bar has the
+// close button. The bar gets a line once the page scrolls under it, and the
+// page's name once its heading has scrolled away.
+const draggable = (el) => getComputedStyle(el).getPropertyValue("--wails-draggable").trim() === "drag";
+function topBar() {
+  const main = $("#main"), top = $("#top"), h1 = main.querySelector("h1");
+  top.classList.toggle("scrolled", main.scrollTop > 0);
+  const gone = !!h1 && h1.getBoundingClientRect().bottom <= main.getBoundingClientRect().top;
+  top.classList.toggle("titled", gone);
+}
+function topTitle() {
+  const h1 = $("#main").querySelector("h1"), img = h1 && h1.querySelector("img");
+  $("#top-title").innerHTML = h1 ? `${img ? `<img src="${esc(img.getAttribute("src"))}" alt="">` : ""}<span>${esc(h1.textContent.trim())}</span>` : "";
+  topBar();
+}
+$("#main").addEventListener("scroll", topBar, { passive: true });
+new MutationObserver(topTitle).observe($("#main"), { childList: true });
+for (const bar of [$(".brand"), $("#top")]) {
+  bar.addEventListener("dblclick", (ev) => { if (draggable(ev.target)) Window.ToggleMaximise(); });
+}
+$("#winclose").addEventListener("click", () => Window.Close());
 
 window.addEventListener("focus", () => load(false).catch(() => {}));
 setInterval(() => { if (!document.hidden && sel && sel !== SETTINGS && $("#runs")) showRuns(sel).catch(() => {}); }, 2000);
