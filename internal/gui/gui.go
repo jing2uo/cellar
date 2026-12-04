@@ -21,6 +21,7 @@ import (
 	"syscall"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/jing2uo/cellar/internal/about"
 	"github.com/jing2uo/cellar/internal/appmgr"
@@ -68,11 +69,17 @@ func Run(version, view string) error {
 		Linux:       application.LinuxOptions{ApplicationID: AppID},
 	})
 	svc.app = app
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "Cellar",
-		Width:  1080,
-		Height: 720,
-		URL:    "/#" + view,
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:     "Cellar",
+		Width:     1080,
+		Height:    720,
+		MinWidth:  720,
+		MinHeight: 460,
+		URL:       "/#" + view,
+	})
+	// The page's top rows are the title bar (titlebar.go).
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		plainTitlebar(win)
 	})
 	return app.Run()
 }
