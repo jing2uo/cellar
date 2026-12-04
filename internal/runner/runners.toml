@@ -1,0 +1,128 @@
+# Downloadable Wine builds: each [[source]] is a family published as GitHub
+# release assets. Adding a source is adding an entry here; catalog_test.go
+# checks every entry against the real asset names in testdata.
+#
+#   id        family id; a release is <id>@<version>, installed as
+#             runners/<id>-<version>. Never rename one: prefixes name it.
+#   group     general | gaming | bottles: the GUI's sections
+#   asset     regexp for the asset; group 1 is the version. {arch} is
+#             replaced by arch[GOARCH], regexp-quoted.
+#   arch      GOARCH -> the asset's spelling; a source without the running
+#             GOARCH is not offered.
+#   arch_v3   the asset's spelling for an x86-64-v3 build, taken instead of
+#             arch.amd64 when the CPU has v3 (AVX2 and the rest).
+#   tag       regexp for a release tag; with asset_for ({tag}, {arch}) it
+#             rebuilds the asset name when only the Atom feed is reachable
+#             (the API's anonymous quota is per IP). Leave both out when the
+#             asset name is not derivable from the tag.
+#   checksum  "NAME": one sums file in the release ("hash  asset" lines);
+#             ".suffix": one per asset, the asset's name with its .tar.*
+#             replaced by the suffix. Empty: the source publishes none.
+#   layout    wine (bin/wine) | proton (files/bin/wine)
+#   kind      wow64 | hybrid | legacy | win64, as kindOf tells them: hybrid
+#             builds run in WoW64 mode where 32-bit libraries are missing
+#             (runnerEnv), legacy ones need them. Checked by hand on each new
+#             source: unpack, look at lib/wine/, run a 32-bit program.
+#
+# Bottles' vaniglia is left out: its current build is 64-bit only.
+#   note      shown in the list, in Chinese (the GUI translates it)
+
+[[source]]
+id = "kron4ek-wow64"
+name = "Wine (Kron4ek, WoW64)"
+group = "general"
+repo = "Kron4ek/Wine-Builds"
+asset = '^wine-([0-9.]+(?:-rc[0-9]+)?)-{arch}-wow64\.tar\.xz$'
+arch = { amd64 = "amd64" }
+tag = '^[0-9]+\.[0-9]+(?:-rc[0-9]+)?$'
+asset_for = "wine-{tag}-{arch}-wow64.tar.xz"
+checksum = "sha256sums.txt"
+layout = "wine"
+kind = "wow64"
+default = true
+note = "推荐：上游原版 Wine，无需 32 位系统库"
+
+[[source]]
+id = "kron4ek-staging-wow64"
+name = "Wine Staging (Kron4ek, WoW64)"
+group = "general"
+repo = "Kron4ek/Wine-Builds"
+asset = '^wine-([0-9.]+(?:-rc[0-9]+)?)-staging-{arch}-wow64\.tar\.xz$'
+arch = { amd64 = "amd64" }
+tag = '^[0-9]+\.[0-9]+(?:-rc[0-9]+)?$'
+asset_for = "wine-{tag}-staging-{arch}-wow64.tar.xz"
+checksum = "sha256sums.txt"
+layout = "wine"
+kind = "wow64"
+note = "Wine 加 Staging 补丁集，兼容性修补更多"
+
+[[source]]
+id = "kron4ek-tkg-wow64"
+name = "Wine Staging-TkG (Kron4ek, WoW64)"
+group = "general"
+repo = "Kron4ek/Wine-Builds"
+asset = '^wine-([0-9.]+(?:-rc[0-9]+)?)-staging-tkg-{arch}-wow64\.tar\.xz$'
+arch = { amd64 = "amd64" }
+tag = '^[0-9]+\.[0-9]+(?:-rc[0-9]+)?$'
+asset_for = "wine-{tag}-staging-tkg-{arch}-wow64.tar.xz"
+checksum = "sha256sums.txt"
+layout = "wine"
+kind = "wow64"
+note = "Staging 再加 TkG 的性能与游戏补丁"
+
+[[source]]
+id = "kron4ek-proton-wow64"
+name = "Proton (Kron4ek, WoW64)"
+group = "gaming"
+repo = "Kron4ek/Wine-Builds"
+asset = '^wine-proton-([0-9][0-9.]*-[0-9]+)-{arch}-wow64\.tar\.xz$'
+arch = { amd64 = "amd64" }
+tag = '^proton-[0-9][0-9.]*-[0-9]+$'
+asset_for = "wine-{tag}-{arch}-wow64.tar.xz"
+checksum = "sha256sums.txt"
+layout = "wine"
+kind = "wow64"
+note = "Valve Proton 的 Wine，不含 DXVK"
+
+[[source]]
+id = "ge-proton"
+name = "GE-Proton"
+group = "gaming"
+repo = "GloriousEggroll/proton-ge-custom"
+asset = '^GE-Proton([0-9]+-[0-9]+)-{arch}\.tar\.gz$'
+arch = { amd64 = "x86_64", arm64 = "aarch64" }
+tag = '^GE-Proton[0-9]+-[0-9]+$'
+asset_for = "{tag}-{arch}.tar.gz"
+checksum = ".sha512sum"
+layout = "proton"
+kind = "hybrid"
+note = "Proton 加游戏补丁和媒体编解码，作为普通 Wine 使用，不需要 Steam"
+
+[[source]]
+id = "proton-cachyos"
+name = "Proton-CachyOS"
+group = "gaming"
+repo = "CachyOS/proton-cachyos"
+# The nightly "base" builds, for any distribution; the "slr" ones are for
+# Steam's runtime. The asset carries a git hash: no feed fallback.
+asset = '^proton-cachyos-([0-9][0-9.]*-[0-9]{8})-base-[0-9]+-g[0-9a-f]+-{arch}\.tar\.xz$'
+arch = { amd64 = "x86_64", arm64 = "arm64" }
+arch_v3 = "x86_64_v3"
+checksum = ".sha512sum"
+layout = "proton"
+kind = "hybrid"
+note = "CachyOS 的 Proton，游戏补丁较新，CPU 支持时用 x86-64-v3 版"
+
+[[source]]
+id = "soda"
+name = "Soda (Bottles)"
+group = "bottles"
+repo = "bottlesdevs/wine"
+asset = '^soda-([0-9][0-9.]*-[0-9]+(?:-experimental)?)-{arch}\.tar\.xz$'
+arch = { amd64 = "x86_64", arm64 = "aarch64" }
+tag = '^soda-[0-9][0-9.]*-[0-9]+(?:-experimental)?$'
+asset_for = "{tag}-{arch}.tar.xz"
+checksum = "SHA256SUMS"
+layout = "wine"
+kind = "hybrid"
+note = "Bottles 的默认 runner：Wine 加 Proton 与 TkG 补丁"

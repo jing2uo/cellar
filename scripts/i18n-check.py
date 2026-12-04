@@ -8,7 +8,8 @@ the Chinese text (internal/gui/assets/i18n.js). This checks that:
      t(), as a plain "..." or '...' literal (no template literal, no
      concatenation), and the markup outside the script has none;
   2. every such key, and every Chinese text the backend sends for display
-     (runner notes, font set and pack names and notes), has an EN entry;
+     (runner notes from runners.toml, font set and pack names and notes),
+     has an EN entry;
   3. every Chinese string literal in internal/gui/*.go is the first
      argument of tr(zh, en);
   4. EN has no entries nothing uses.
@@ -173,7 +174,11 @@ def check_go_gui():
 def backend_texts():
     """Chinese texts the backend sends for display."""
     out = {}
-    for path in ["internal/runner/catalog.go", "internal/config/fontsets.go"]:
+    # runner notes: the catalog's note = "..." lines
+    src = open("internal/runner/runners.toml", encoding="utf-8").read()
+    for m in re.finditer(r'^note\s*=\s*"([^"]*)"', src, re.M):
+        out[m.group(1)] = f"internal/runner/runners.toml:{line_of(src, m.start())}"
+    for path in ["internal/config/fontsets.go"]:
         in_common = False
         for ln, line in enumerate(open(path, encoding="utf-8"), 1):
             if line.startswith("var common"):

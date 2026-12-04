@@ -18,9 +18,23 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   `plan` shows what would change, `apply` makes it so, and `run` applies first
   whenever the file changed. Registry values cellar did not set are left alone.
 - **Runners**: the system Wine (in the Flatpak: `org.winehq.Wine` as flatpak
-  installed it), or community builds downloaded on demand (Kron4ek vanilla /
-  proton, Bottles' vaniglia).
-  WoW64 builds run 32-bit programs with no 32-bit host libraries.
+  installed it), or community builds downloaded on demand, each checked
+  against its published checksum: Kron4ek's Wine, Staging, Staging-TkG and
+  Proton, GE-Proton, Proton-CachyOS (the x86-64-v3 build on CPUs that have
+  it) and Bottles' soda. The catalog is `internal/runner/runners.toml`.
+  WoW64 builds run 32-bit programs with no 32-bit host libraries; builds
+  that also carry a 32-bit side (Proton, soda) switch to WoW64 mode
+  (`WINEARCH=wow64`) where those libraries are missing.
+  A prefix may name a source instead of a release (`runner = "soda"`): it
+  follows the newest release installed, which a prefix still running keeps
+  until it is done. New releases come by download only: the runner page,
+  `cellar runner update` (keeps the newest two of each followed source, and
+  any a prefix names), or at Cellar's start when "update automatically" is
+  on (off by default). Nothing is looked up when a program starts.
+  A FlatPark app whose `cellar.toml` follows a source downloads it on its
+  first start (shown in the progress window with `--dialog`) and stays on
+  that release; Cellar offers the update on the app's page, and its update
+  button and automatic update take the apps along, through their own cellar.
   Wine Gecko / Mono are off per prefix until turned on (`[addons]`, or the
   create and settings dialogs); on, a prefix uses the runner's version unpacked
   where found (the runner's own, or in the Flatpak the `org.winehq.Wine.gecko`

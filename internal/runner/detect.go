@@ -1,12 +1,14 @@
 package runner
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // InFlatpak reports whether cellar runs inside a Flatpak sandbox.
@@ -95,17 +97,48 @@ func flatpakWine(dir string) bool {
 }
 
 // runnerEnv is what a runner needs in its environment beyond the prefix's.
+//
 // org.winehq.Wine keeps libraries the runtime lacks in its own lib/ (krb5,
 // unixODBC; samba's under lib/samba, for ntlm_auth), found through
 // /app/lib in its own sandbox but not from here; its bin/ has ntlm_auth.
+//
+// A Proton build (files/ layout) keeps its own libraries (FFmpeg,
+// GStreamer, ...) in lib/<triplet> and its D3D12 DLLs in lib/vkd3d, which
+// the proton script puts on the paths; cellar runs its Wine without the
+// script, so it does the same.
+//
+// A hybrid build runs 32-bit programs through a 32-bit unix side or, with
+// WINEARCH=wow64, in WoW64 mode: where the 32-bit loader is missing,
+// WoW64 mode is the one that works. Where it is there, nothing changes,
+// so prefixes made in that mode stay in it. A prefix's [env] goes over
+// this (WINEARCH=win64 forces the 32-bit unix side).
 func runnerEnv(dir string) map[string]string {
-	if !flatpakWine(dir) {
+	env := map[string]string{}
+	if flatpakWine(dir) {
+		env["LD_LIBRARY_PATH"] = prepend(os.Getenv("LD_LIBRARY_PATH"), filepath.Join(dir, "lib"), filepath.Join(dir, "lib/samba"))
+		env["PATH"] = prepend(os.Getenv("PATH"), filepath.Join(dir, "bin"))
+	}
+	if filepath.Base(dir) == "files" {
+		if _, err := os.Stat(filepath.Join(dir, "lib/x86_64-linux-gnu")); err == nil {
+			libs := []string{filepath.Join(dir, "lib/x86_64-linux-gnu"), filepath.Join(dir, "lib/i386-linux-gnu")}
+			if runtime.GOARCH == "arm64" {
+				libs = append([]string{filepath.Join(dir, "lib/aarch64-linux-gnu")}, libs...)
+			}
+			// Wine restores it for host programs it starts (xdg-open).
+			env["ORIG_LD_LIBRARY_PATH"] = os.Getenv("LD_LIBRARY_PATH")
+			env["LD_LIBRARY_PATH"] = prepend(os.Getenv("LD_LIBRARY_PATH"), libs...)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "lib/vkd3d")); err == nil {
+			env["WINEDLLPATH"] = prepend(os.Getenv("WINEDLLPATH"), filepath.Join(dir, "lib/vkd3d"), filepath.Join(dir, "lib/wine"))
+		}
+	}
+	if kindOf(dir) == "hybrid" && !Legacy32() {
+		env["WINEARCH"] = "wow64"
+	}
+	if len(env) == 0 {
 		return nil
 	}
-	return map[string]string{
-		"LD_LIBRARY_PATH": prepend(os.Getenv("LD_LIBRARY_PATH"), filepath.Join(dir, "lib"), filepath.Join(dir, "lib/samba")),
-		"PATH":            prepend(os.Getenv("PATH"), filepath.Join(dir, "bin")),
-	}
+	return env
 }
 
 func prepend(list string, dirs ...string) string {
@@ -115,15 +148,72 @@ func prepend(list string, dirs ...string) string {
 	return strings.Join(dirs, ":")
 }
 
-// Kind tells WoW64 builds, whose unix side is x86_64 only, from legacy
-// builds that also need a 32-bit unix side (i386 libraries and loader).
+// Kinds of build, by how they run 32-bit programs:
+//
+//   - wow64: in WoW64 mode, all unix code 64-bit (Kron4ek's -wow64);
+//   - hybrid: with a 32-bit unix side, or in WoW64 mode when WINEARCH=wow64
+//     asks (Proton, soda, current Wine built the old way): see runnerEnv;
+//   - legacy: only with a 32-bit unix side (i386 libraries and loader);
+//   - win64: not at all, a 64-bit-only build.
 func kindOf(dir string) string {
+	legacy := ""
 	for _, p := range []string{"lib/wine/i386-unix", "lib32/wine", "lib/i386-linux-gnu/wine", "lib/wine/i386-linux-gnu"} {
 		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
-			return "legacy"
+			legacy = p
+			break
 		}
 	}
-	return "wow64"
+	if legacy == "" {
+		for _, p := range []string{"lib/wine/i386-windows", "lib/x86_64-linux-gnu/wine/i386-windows", "lib64/wine/i386-windows"} {
+			if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+				return "wow64"
+			}
+		}
+		if m, _ := filepath.Glob(filepath.Join(dir, "lib*/wine/*-unix")); len(m) > 0 {
+			return "win64"
+		}
+		return "wow64" // a layout not known here: as before
+	}
+	if wow64Switch(dir) {
+		return "hybrid"
+	}
+	return "legacy"
+}
+
+// wow64Marker is in the ntdll of a Wine that takes WINEARCH=wow64: its
+// message for a WINEARCH it does not know.
+var wow64Marker = []byte("must be win32, win64, or wow64")
+
+var (
+	switchMu    sync.Mutex
+	switchCache = map[string]bool{} // by ntdll path and mtime
+)
+
+// wow64Switch tells whether the runner's 64-bit ntdll takes WINEARCH=wow64.
+// The answer is cached: the file is several MB and Infos asks often.
+func wow64Switch(dir string) bool {
+	var ntdll string
+	var fi os.FileInfo
+	for _, p := range []string{"lib/wine/x86_64-unix/ntdll.so", "lib64/wine/x86_64-unix/ntdll.so", "lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so"} {
+		var err error
+		if fi, err = os.Stat(filepath.Join(dir, p)); err == nil {
+			ntdll = filepath.Join(dir, p)
+			break
+		}
+	}
+	if ntdll == "" {
+		return false
+	}
+	key := ntdll + "@" + fi.ModTime().String()
+	switchMu.Lock()
+	defer switchMu.Unlock()
+	if v, ok := switchCache[key]; ok {
+		return v
+	}
+	b, err := os.ReadFile(ntdll)
+	v := err == nil && bytes.Contains(b, wow64Marker)
+	switchCache[key] = v
+	return v
 }
 
 // problems lists what keeps a runner from working here, with the fix.
@@ -138,6 +228,9 @@ const FlatpakI386 = "flatpak install flathub org.freedesktop.Platform.Compat.i38
 func Legacy32() bool { return len(problems("legacy")) == 0 }
 
 func problems(kind string) []string {
+	if kind == "win64" {
+		return []string{"64-bit only build: 32-bit programs (most installers among them) do not run"}
+	}
 	if kind != "legacy" {
 		return nil
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -62,6 +63,16 @@ func applyWithDialog(p *store.Prefix, c *config.Config, app string) error {
 		return err
 	}
 	defer release()
+	// A prefix following a runner of which nothing is here yet: its
+	// download comes first, in the window too (the plan needs a Wine).
+	downloaded := false
+	if runner.NeedsDownload(c.Runner) {
+		open()
+		if err := downloadRunner(p, c, d); err != nil {
+			return err
+		}
+		downloaded = true
+	}
 	pl, err := reconcile.Compute(p, c, false)
 	if err != nil {
 		return err
@@ -83,7 +94,13 @@ func applyWithDialog(p *store.Prefix, c *config.Config, app string) error {
 	busy := runner.ServerUp(p.Pfx)
 	var w *cancelWatch
 	if d != nil {
-		d.Stages(stages)
+		if downloaded {
+			// The download stays listed, done, above the apply's stages.
+			d.Stages(append([]reconcile.Stage{{ID: reconcile.StageRunner}}, stages...))
+			d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventDone})
+		} else {
+			d.Stages(stages)
+		}
 		pl.OnEvent = d.Event
 		w = watchCancel(d.Canceled(), func() { endApply(p, c, busy, d.Pid()) })
 		pl.Canceled = w.Canceled
@@ -121,6 +138,52 @@ func applyWithDialog(p *store.Prefix, c *config.Config, app string) error {
 		return fmt.Errorf("apply before run: %w", err)
 	}
 	return nil
+}
+
+// downloadRunner downloads the newest release of the runner c follows,
+// showing it in d (when there is one) as a stage of its own, which a
+// cancel stops: then the app does not start.
+func downloadRunner(p *store.Prefix, c *config.Config, d *dialog.Dialog) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	o := runner.InstallOptions{Log: os.Stderr}
+	if d != nil {
+		d.Stages([]reconcile.Stage{{ID: reconcile.StageRunner}})
+		d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventStart})
+		d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventDetail, Detail: c.Runner})
+		last := int64(-1)
+		o.Progress = func(done, total int64) {
+			// Per percent: the callback comes every few KB.
+			if total > 0 && done*100/total != last {
+				last = done * 100 / total
+				d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventProgress, Done: done, Total: total})
+			}
+		}
+		go func() {
+			select {
+			case <-d.Canceled():
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+	}
+	err := runner.EnsureFollowed(ctx, c.Runner, o)
+	switch {
+	case err == nil:
+		if d != nil {
+			d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventDone})
+		}
+		return nil
+	case d != nil && closeCanceled(d):
+		fmt.Fprintln(os.Stderr, "cellar: runner download canceled; the app is not started")
+		return fmt.Errorf("apply before run: %w", reconcile.ErrCanceled)
+	}
+	err = fmt.Errorf("runner %s: %w", c.Runner, err)
+	if d != nil {
+		d.Event(reconcile.Event{Stage: reconcile.StageRunner, Kind: reconcile.EventFail, Reason: err.Error()})
+		d.Fail(err, rerunCommand(p))
+	}
+	return err
 }
 
 // cancelWatch follows the user's cancel through one apply. While Apply
@@ -266,7 +329,7 @@ func endApply(p *store.Prefix, c *config.Config, busy bool, keep int) {
 	tree := descendants(os.Getpid(), keep)
 	signalAll(tree, syscall.SIGTERM)
 	if !busy {
-		if r, err := runner.Resolve(c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				fmt.Fprintln(os.Stderr, "cellar: end the prefix's programs:", err)
 			}

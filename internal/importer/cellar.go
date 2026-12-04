@@ -133,7 +133,7 @@ func ImportCellar(srcDir, name string) (*Result, error) {
 	// Runners are per cellar, and "system" is the host's Wine to a
 	// system-installed cellar but the Flatpak's own inside it.
 	if c.Runner != "" {
-		if _, err := runner.Resolve(c.Runner); err != nil {
+		if err := runner.Check(c.Runner); err != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("runner %q is not installed here: install it, or choose another runner in the prefix's settings", c.Runner))
 		}
 	}

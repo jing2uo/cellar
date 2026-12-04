@@ -27,6 +27,7 @@ func words(zh bool, app string) text {
 			close:     "关闭",
 			rerun:     "在终端运行以下命令可查看完整输出：",
 			stages: map[reconcile.StageID]string{
+				reconcile.StageRunner:  "下载 Wine",
 				reconcile.StageWine:    "准备 Wine 环境",
 				reconcile.StageConfig:  "配置环境",
 				reconcile.StageDeps:    "安装依赖",
@@ -45,6 +46,7 @@ func words(zh bool, app string) text {
 		close:     "Close",
 		rerun:     "For the whole output, run this in a terminal:",
 		stages: map[reconcile.StageID]string{
+			reconcile.StageRunner:  "Download Wine",
 			reconcile.StageWine:    "Prepare the Wine environment",
 			reconcile.StageConfig:  "Configure the environment",
 			reconcile.StageDeps:    "Install dependencies",

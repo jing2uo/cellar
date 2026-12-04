@@ -145,10 +145,15 @@ else
 fi
 
 # Not about the package's prefix: refused.
-for c in "new x" "import bottles --list" "runner install kron4ek" "runner rm x" "runner list" "rm --yes x" "desktop" "extract" "edit"; do
+for c in "new x" "import bottles --list" "runner install kron4ek" "runner rm x" "runner available" "runner" "rm --yes x" "desktop" "extract" "edit"; do
 	# shellcheck disable=SC2086
 	if run $c; then bad "$c: refused" "$tmp/out"; else ok "$c: refused"; fi
 done
+
+# Its runners: listed, and updated when it follows a source (Cellar's
+# update button); this one names none, so there is nothing to fetch.
+if run runner list --json && has '"runners"'; then ok "runner list --json"; else bad "runner list --json" "$tmp/err"; fi
+if run runner update --json && has '"installed": \[\]'; then ok "runner update: nothing followed"; else bad "runner update: nothing followed" "$tmp/err"; fi
 
 if run run; then
 	bad "run: refused" "$tmp/out"

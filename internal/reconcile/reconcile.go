@@ -6,6 +6,7 @@ package reconcile
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -142,7 +143,12 @@ var errUnresolved = errors.New("font role unresolved")
 // Compute builds the plan. force re-writes every managed registry value even
 // if state.json says it is already there.
 func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
-	r, err := runner.Resolve(c.Runner)
+	// A prefix following a source of which nothing is here yet (a package's
+	// cellar.toml, a hand edit): the plan needs a Wine, so it comes first.
+	if err := runner.EnsureFollowed(context.Background(), c.Runner, runner.InstallOptions{Log: os.Stderr}); err != nil {
+		return nil, fmt.Errorf("runner %s: %w", c.Runner, err)
+	}
+	r, err := runner.ForPrefix(p.Pfx, c.Runner)
 	if err != nil {
 		return nil, err
 	}

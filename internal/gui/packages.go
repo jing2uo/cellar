@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -111,6 +112,9 @@ func (s *Service) packageRows() []PrefixRow {
 				return
 			}
 			r.Runner, r.Locale, r.FontSets, r.CorePack = row.Runner, row.Locale, row.Fonts, row.CorePack
+			// A runner following a source: its releases are the app's own.
+			r.RunnerTarget = row.RunnerTarget
+			r.RunnerUpdate = runnerUpdate(row.Runner, row.RunnerTarget, filepath.Join(pk.Data, "runners"))
 			r.State, r.Config, r.LastRun, r.Error = row.State, row.Config, row.LastRun, row.Error
 			if r.FontSets == nil {
 				r.FontSets = []string{}
