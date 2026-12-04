@@ -52,6 +52,14 @@ jobs:
       - name: Build CLI
         run: make cli
 
+      # The GUI's go build embeds the progress window's helper only if it
+      # is there (see README.md, Building): build it here, and check, rather
+      # than count on make cli having built it.
+      - name: Progress window helper
+        run: |
+          make helper
+          test -s internal/dialog/bin/amd64/cellar-dialog.gz
+
       - name: Build GUI
         run: |
           go build -tags production -trimpath \

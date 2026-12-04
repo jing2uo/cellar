@@ -7,7 +7,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jing2uo/cellar/internal/appmgr"
 	"github.com/jing2uo/cellar/internal/config"
@@ -516,4 +518,48 @@ func TestOutsideList(t *testing.T) {
 		len(r.AppRows) != 1 || r.AppRows[0].Name != "Player" || r.Config != filepath.Join(p.data, "cellar.toml") {
 		t.Errorf("row %+v", r)
 	}
+}
+
+// A package's launcher takes a first --dialog for run; the rest, --dialog
+// or not, are files.
+func TestLauncherArgs(t *testing.T) {
+	for _, c := range []struct{ in, want []string }{
+		{nil, []string{"--"}},
+		{[]string{"a.txt"}, []string{"--", "a.txt"}},
+		{[]string{"--dialog"}, []string{"--dialog", "--"}},
+		{[]string{"--dialog", "a.txt", "--dialog"}, []string{"--dialog", "--", "a.txt", "--dialog"}},
+		{[]string{"a.txt", "--dialog"}, []string{"--", "a.txt", "--dialog"}},
+		{[]string{"--json"}, []string{"--", "--json"}},
+	} {
+		if got := launcherArgs(c.in); strings.Join(got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// The processes under cellar: a child and its child, not the one kept.
+func TestDescendants(t *testing.T) {
+	sh := exec.Command("sh", "-c", "sleep 30 & wait")
+	keep := exec.Command("sleep", "30")
+	for _, c := range []*exec.Cmd{sh, keep} {
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer c.Process.Kill()
+	}
+	var got []int
+	for i := 0; i < 50 && len(got) < 2; i++ {
+		time.Sleep(20 * time.Millisecond)
+		got = descendants(os.Getpid(), keep.Process.Pid)
+	}
+	if len(got) != 2 || got[0] != sh.Process.Pid && got[1] != sh.Process.Pid {
+		t.Errorf("descendants %v (sh %d, kept %d)", got, sh.Process.Pid, keep.Process.Pid)
+	}
+	for _, p := range got {
+		if p == keep.Process.Pid {
+			t.Errorf("kept %d listed", p)
+		}
+	}
+	signalAll(got, syscall.SIGKILL)
+	sh.Wait()
 }

@@ -20,7 +20,7 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: cli gui image test clean flatpak swap
+.PHONY: cli gui helper image test clean flatpak swap
 
 FLATPAK_ID := org.flatpark.Cellar
 MANIFEST   := packaging/flatpak/$(FLATPAK_ID).yml
@@ -38,13 +38,23 @@ swap: gui
 	cp --remove-destination dist/cellar "$$(flatpak info --user -l $(FLATPAK_ID))/files/bin/cellar"
 	@echo "swapped; restart: flatpak kill $(FLATPAK_ID); flatpak run $(FLATPAK_ID)"
 
-cli:
+# The progress window's helper (internal/dialog/gtkdialog), which cellar
+# embeds: pure Go too, but dynamically linked (it dlopens GTK 3), so it is a
+# program of its own. Built for the GOARCH cellar is built for.
+HELPER_ARCH := $(shell go env GOARCH)
+HELPER      := internal/dialog/bin/$(HELPER_ARCH)/cellar-dialog.gz
+
+helper:
+	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(HELPER:.gz=) ./internal/dialog/gtkdialog
+	gzip -9 -n -f $(HELPER:.gz=)
+
+cli: helper
 	CGO_ENABLED=0 go build -tags nogui -trimpath -ldflags="$(LDFLAGS)" -o dist/cellar-cli .
 
 image:
 	podman build -t $(IMAGE) -f scripts/Containerfile scripts
 
-gui: | .cache/go-build
+gui: helper | .cache/go-build
 	$(PODMAN_RUN) go build -tags production -trimpath -ldflags="$(LDFLAGS)" -o dist/cellar .
 
 .cache/go-build:

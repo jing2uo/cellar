@@ -2,3 +2,4 @@
 /dist/
 /.cache/
 .flatpak-builder/
+/internal/dialog/bin/*/cellar-dialog*
