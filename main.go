@@ -6,15 +6,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/jing2uo/cellar/internal/appmgr"
 	"github.com/jing2uo/cellar/internal/config"
@@ -74,7 +77,10 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      --dir: Bottles' bottles directory, if not the usual one
   cellar import cellar [--list] [--dir D] [<prefix>...] [--as NAME]
                                      prefixes of the other cellar (system-installed <-> Flatpak)
-  cellar runner list | available [--n 3] | install <source[@ver]|url> | rm <name>
+  cellar runner list | available [--n 3] | install <source[@ver]|url> | rm <name> | update
+                                     a prefix's runner may be a source (runner = "soda"):
+                                     it follows the newest release installed; update downloads
+                                     the newest of each followed source, keeping one older
   cellar icon <program.exe> <out.png>   extract a program's icon (packaging)
   cellar extract                     a package's apply_extra: unpack its installer
   cellar about                       version and system, for a bug report
@@ -330,7 +336,7 @@ func cmdNew(args []string) error {
 			return err
 		}
 	}
-	if _, err := runner.Resolve(*rn); err != nil {
+	if err := runner.Check(*rn); err != nil {
 		return err
 	}
 	// Unset, the region is the host's, and the fonts English plus CJK for
@@ -466,18 +472,21 @@ func cmdMv(args []string) error {
 
 // listRow is a prefix as `list` gives it; the GUI's sidebar row.
 type listRow struct {
-	Name     string       `json:"name"`
-	Runner   string       `json:"runner"`
-	Locale   string       `json:"locale"`
-	Fonts    []string     `json:"font_sets"`
-	CorePack string       `json:"core_pack,omitempty"` // the English core fonts it uses: mscore | liberation
-	Applied  bool         `json:"applied"`
-	Dirty    bool         `json:"dirty"`
-	State    string       `json:"state"` // new | applied | changed | error
-	Apps     []string     `json:"apps"`
-	AppRows  []listApp    `json:"app_rows"`
-	Config   string       `json:"config,omitempty"`
-	LastRun  *launch.Meta `json:"last_run,omitempty"`
+	Name   string   `json:"name"`
+	Runner string   `json:"runner"`
+	Locale string   `json:"locale"`
+	Fonts  []string `json:"font_sets"`
+	// RunnerTarget: the release a runner following a source stands for
+	// now; "" for a runner named outright, or a source not downloaded yet.
+	RunnerTarget string       `json:"runner_target,omitempty"`
+	CorePack     string       `json:"core_pack,omitempty"` // the English core fonts it uses: mscore | liberation
+	Applied      bool         `json:"applied"`
+	Dirty        bool         `json:"dirty"`
+	State        string       `json:"state"` // new | applied | changed | error
+	Apps         []string     `json:"apps"`
+	AppRows      []listApp    `json:"app_rows"`
+	Config       string       `json:"config,omitempty"`
+	LastRun      *launch.Meta `json:"last_run,omitempty"`
 	// Running: a wineserver serves it; for a package, the package's
 	// cellar runs wine in it (runner.PackageRunning).
 	Running  bool   `json:"running"`
@@ -555,6 +564,7 @@ func listOne(n string) listRow {
 	}
 	st, _ := p.State()
 	r.Runner, r.Locale, r.Fonts, r.Applied = c.Runner, c.Locale, c.FontSets, st.Hash != ""
+	r.RunnerTarget, _, _ = runner.Target(c.Runner)
 	r.CorePack = fonts.CorePack(c.Fonts.Core)
 	r.Dirty = r.Applied && (st.Hash != c.Hash() || reconcile.Drifted(p, c, st))
 	switch {
@@ -688,7 +698,7 @@ func cmdApply(args []string) error {
 		return err
 	}
 	if *kill && pl.NeedsIdle() {
-		if r, err := runner.Resolve(c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				return err
 			}
@@ -780,6 +790,7 @@ var outsideCommands = map[string]bool{
 	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "winetricks": true, "fonts": true,
 	"revert": true, "run": true, "logs": true, "kill": true, "ps": true, "block": true, "app": true, "edit": true,
 	"icon": true, "version": true, "about": true, runner.ProxyCommand: true,
+	"runner": true, // list and update only: Cellar updates a package's followed runner
 }
 
 // outsideAllowed vets a command from outside a package; edit takes only
@@ -787,6 +798,9 @@ var outsideCommands = map[string]bool{
 func outsideAllowed(cmd string, args []string) error {
 	if !outsideCommands[cmd] {
 		return fmt.Errorf("cellar %s is not for a package's prefix (CELLAR_PACKAGE is set): run it in cellar itself", cmd)
+	}
+	if cmd == "runner" && (len(args) == 0 || args[0] != "list" && args[0] != "update") {
+		return errors.New("cellar runner is not for a package's prefix but its list and update: the package names its runner")
 	}
 	if cmd == "edit" && !slices.ContainsFunc(args, func(a string) bool { return a == "--from" || strings.HasPrefix(a, "--from=") }) {
 		return errors.New("cellar edit for a package's prefix takes --from <file|->")
@@ -862,7 +876,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.Resolve(c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner)
 	if err != nil {
 		return err
 	}
@@ -1017,6 +1031,13 @@ func cmdRunner(args []string) error {
 				fmt.Println("    ! " + p)
 			}
 		}
+		for _, src := range appmgr.Followed() {
+			target, _, err := runner.Target(src)
+			if err != nil {
+				target = "(" + err.Error() + ")"
+			}
+			fmt.Printf("  %-36s follows   -> %s\n", src, target)
+		}
 		fmt.Println("\n* default.  A Wine unpacked into", store.RunnersDir(), "shows up here too.")
 	case "available":
 		rels, warns, err := runner.Available(*n)
@@ -1030,11 +1051,18 @@ func cmdRunner(args []string) error {
 		for _, w := range warns {
 			fmt.Fprintln(os.Stderr, "warning:", w)
 		}
+		group := ""
 		for _, r := range rels {
+			if r.Group != group {
+				group = r.Group
+				fmt.Printf("\n[%s]\n", group)
+			}
 			mark := " "
 			switch {
 			case r.Installed:
 				mark = "✓"
+			case r.Update:
+				mark = "↑"
 			case r.Default:
 				mark = "*"
 			case !r.Usable:
@@ -1046,7 +1074,7 @@ func cmdRunner(args []string) error {
 			}
 			fmt.Printf("%s %-36s %-7s %s  %s\n", mark, r.ID, r.Kind, size, r.Note)
 		}
-		fmt.Println("\n* recommended  ✓ installed  ! needs 32-bit libraries here.  cellar runner install <id>")
+		fmt.Println("\n* recommended  ✓ installed  ↑ newer than the one installed  ! needs 32-bit libraries here.  cellar runner install <id>")
 	case "install":
 		if len(pos) != 1 {
 			return errors.New("usage: cellar runner install <source[@version]|url>")
@@ -1055,7 +1083,10 @@ func cmdRunner(args []string) error {
 		if !jsonOut {
 			prog = os.Stderr
 		}
-		name, err := runner.InstallID(pos[0], prog)
+		// Ctrl-C stops the download and leaves nothing half unpacked.
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		name, err := runner.InstallID(ctx, pos[0], runner.InstallOptions{Log: prog})
 		if err != nil {
 			return err
 		}
@@ -1069,8 +1100,25 @@ func cmdRunner(args []string) error {
 			return errors.New("usage: cellar runner rm <name>")
 		}
 		return appmgr.RemoveRunner(pos[0])
+	case "update":
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		var log io.Writer = os.Stderr
+		if jsonOut {
+			log = io.Discard
+		}
+		installed, err := appmgr.UpdateRunners(ctx, log, nil)
+		if jsonOut {
+			if installed == nil {
+				installed = []string{}
+			}
+			emit(map[string]any{"installed": installed})
+		} else if len(installed) == 0 && err == nil {
+			fmt.Fprintln(os.Stderr, "runners followed are up to date")
+		}
+		return err
 	default:
-		return fmt.Errorf("unknown runner command %q (list, available, install, rm)", args[0])
+		return fmt.Errorf("unknown runner command %q (list, available, install, rm, update)", args[0])
 	}
 	return nil
 }

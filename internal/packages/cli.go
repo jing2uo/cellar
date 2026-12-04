@@ -3,6 +3,7 @@ package packages
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -161,18 +163,21 @@ func (p *Package) lines(log func(string), out any, stdin []byte, args ...string)
 
 // Row is the package's prefix as `list --json` gives it.
 type Row struct {
-	Name     string       `json:"name"`
-	Runner   string       `json:"runner"`
-	Locale   string       `json:"locale"`
-	Fonts    []string     `json:"font_sets"`
-	CorePack string       `json:"core_pack"`
-	State    string       `json:"state"`
-	AppRows  []RowApp     `json:"app_rows"`
-	Config   string       `json:"config"`
-	LastRun  *launch.Meta `json:"last_run"`
-	Running  bool         `json:"running"`
-	Version  string       `json:"version"`
-	Error    string       `json:"error"`
+	Name   string `json:"name"`
+	Runner string `json:"runner"`
+	// RunnerTarget: the release a runner following a source stands for
+	// (runner = "soda"); "" otherwise, or from a cellar too old to follow.
+	RunnerTarget string       `json:"runner_target"`
+	Locale       string       `json:"locale"`
+	Fonts        []string     `json:"font_sets"`
+	CorePack     string       `json:"core_pack"`
+	State        string       `json:"state"`
+	AppRows      []RowApp     `json:"app_rows"`
+	Config       string       `json:"config"`
+	LastRun      *launch.Meta `json:"last_run"`
+	Running      bool         `json:"running"`
+	Version      string       `json:"version"`
+	Error        string       `json:"error"`
 }
 
 type RowApp struct {
@@ -194,6 +199,59 @@ func (p *Package) Row() (*Row, error) {
 	}
 	p.Running, p.Version = rows[0].Running, rows[0].Version
 	return &rows[0], nil
+}
+
+// UpdateRunner has the package's cellar bring the source its runner
+// follows to the newest release (cellar runner update): the download goes
+// into the package's own runners, which the app takes up when next
+// started. Lines go to log, the download's share to progress; canceling
+// ctx stops it, and the package's cellar cleans up after itself.
+func (p *Package) UpdateRunner(ctx context.Context, log func(string), progress func(float64)) error {
+	if err := p.usable(); err != nil {
+		return err
+	}
+	cmd := p.Command("runner", "update")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-ctx.Done():
+			cmd.Process.Signal(syscall.SIGTERM)
+		case <-stop:
+		}
+	}()
+	var last string
+	sc := bufio.NewScanner(stderr)
+	for sc.Scan() {
+		l := strings.TrimSpace(strings.TrimPrefix(sc.Text(), "cellar:"))
+		if pc, ok := strings.CutSuffix(l, "%"); ok {
+			if n, err := strconv.Atoi(pc); err == nil {
+				progress(float64(n) / 100)
+				continue
+			}
+		}
+		if l != "" {
+			last = l
+			log(l)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if last != "" {
+			return errors.New(last)
+		}
+		return err
+	}
+	return nil
 }
 
 func (p *Package) Plan() (*reconcile.Plan, error) {

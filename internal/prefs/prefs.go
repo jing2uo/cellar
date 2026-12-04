@@ -46,9 +46,9 @@ type Prefs struct {
 }
 
 type Runners struct {
-	// Legacy lists legacy (non-WoW64) runners for download; off by default,
-	// they need 32-bit libraries the recommended WoW64 ones do without.
-	Legacy bool `toml:"legacy,omitempty" json:"legacy"`
+	// AutoUpdate: when the GUI starts, download the newest release of every
+	// source a prefix follows (runner = "soda"). Off, they come in by hand.
+	AutoUpdate bool `toml:"auto_update,omitempty" json:"auto_update"`
 }
 
 type UI struct {

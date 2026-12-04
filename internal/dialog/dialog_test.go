@@ -29,12 +29,12 @@ func TestWords(t *testing.T) {
 	if zh.title != "正在准备 记事本" || en.title != "Preparing Notepad++" {
 		t.Errorf("titles %q %q", zh.title, en.title)
 	}
-	for _, id := range []reconcile.StageID{reconcile.StageWine, reconcile.StageConfig, reconcile.StageDeps, reconcile.StageInstall} {
+	for _, id := range []reconcile.StageID{reconcile.StageRunner, reconcile.StageWine, reconcile.StageConfig, reconcile.StageDeps, reconcile.StageInstall} {
 		if zh.stage(id) == string(id) || en.stage(id) == string(id) {
 			t.Errorf("no words for %s", id)
 		}
 	}
-	if zh.stage("runner") != "runner" {
+	if zh.stage("later") != "later" {
 		t.Error("an unknown stage goes by its id")
 	}
 	deps := reconcile.Event{Stage: reconcile.StageDeps, Kind: reconcile.EventFail, Reason: "failed: a b", Failed: []string{"a", "b"}}

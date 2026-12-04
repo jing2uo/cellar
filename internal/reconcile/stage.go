@@ -20,6 +20,10 @@ const (
 	StageDeps StageID = "deps"
 	// StageInstall: the vendor's installer.
 	StageInstall StageID = "install"
+	// StageRunner: the download of a followed runner of which nothing is
+	// installed yet (runner = "soda"). Not Apply's: it comes before the
+	// plan, which needs a Wine; a progress display shows it first.
+	StageRunner StageID = "runner"
 )
 
 // stageOrder is the order the stages run, and are listed, in.

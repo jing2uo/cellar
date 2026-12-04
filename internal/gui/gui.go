@@ -6,6 +6,7 @@
 package gui
 
 import (
+	"context"
 	"embed"
 	"encoding/base64"
 	"errors"
@@ -94,12 +95,15 @@ type Service struct {
 }
 
 type Env struct {
-	Version  string           `json:"version"`
-	Home     string           `json:"home"`
-	Packaged bool             `json:"packaged"`
-	Flatpak  bool             `json:"flatpak"`
-	Runners  []runner.Info    `json:"runners"`
-	Default  string           `json:"default_runner"`
+	Version  string        `json:"version"`
+	Home     string        `json:"home"`
+	Packaged bool          `json:"packaged"`
+	Flatpak  bool          `json:"flatpak"`
+	Runners  []runner.Info `json:"runners"`
+	Default  string        `json:"default_runner"`
+	// Follow are the sources a prefix may follow: those with a release
+	// installed, each with the one it stands for now.
+	Follow   []Follow         `json:"follow"`
 	Locales  []config.Locale  `json:"locales"`
 	FontSets []config.FontSet `json:"font_sets"`
 	// HostLocale and DefaultFontSets are what a new prefix starts with.
@@ -119,11 +123,39 @@ func (s *Service) Env() Env {
 	}
 	return Env{
 		Version: s.version, Home: store.Home(), Packaged: store.Packaged(), Flatpak: runner.InFlatpak(),
-		Runners: infos, Default: def,
+		Runners: infos, Default: def, Follow: follows(infos),
 		Locales: config.Locales, FontSets: config.FontSets,
 		HostLocale: config.HostLocale(), DefaultFontSets: config.DefaultFontSets(config.HostLocale()),
 		Lang: uiLang, Theme: prefs.Load().UI.Theme,
 	}
+}
+
+type Follow struct {
+	ID      string `json:"id"`     // the source: what cellar.toml names
+	Name    string `json:"name"`   // as the catalog calls it
+	Target  string `json:"target"` // the newest release installed
+	Version string `json:"version"`
+	Used    bool   `json:"used"` // some prefix follows it
+}
+
+// follows lists the sources with a release installed, for the pickers.
+func follows(infos []runner.Info) []Follow {
+	out := []Follow{}
+	used := appmgr.Followed()
+	for _, src := range runner.Sources {
+		target, follow, err := runner.Target(src.ID)
+		if !follow || err != nil {
+			continue
+		}
+		f := Follow{ID: src.ID, Name: src.Name, Target: target, Used: slices.Contains(used, src.ID)}
+		for _, i := range infos {
+			if i.Name == target {
+				f.Version = i.Version
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 type Catalog struct {
@@ -131,8 +163,10 @@ type Catalog struct {
 	Warnings []string         `json:"warnings"`
 }
 
+// Available lists what can be downloaded: per source the newest releases,
+// the page showing the first and the rest on demand.
 func (s *Service) Available() (Catalog, error) {
-	rels, warns, err := runner.Available(3)
+	rels, warns, err := runner.Available(8)
 	if rels == nil {
 		rels = []runner.Release{}
 	}
@@ -140,22 +174,6 @@ func (s *Service) Available() (Catalog, error) {
 		warns = []string{}
 	}
 	return Catalog{Releases: rels, Warnings: warns}, err
-}
-
-// Legacy32 is what turning on 32-bit runners checks: whether their 32-bit
-// libraries are here, and if not, the command that installs them (Flatpak).
-type Legacy32 struct {
-	OK      bool   `json:"ok"`
-	Flatpak bool   `json:"flatpak"`
-	Command string `json:"command"`
-}
-
-func (s *Service) Legacy32() Legacy32 {
-	st := Legacy32{OK: runner.Legacy32(), Flatpak: runner.InFlatpak()}
-	if !st.OK && st.Flatpak {
-		st.Command = runner.FlatpakI386
-	}
-	return st
 }
 
 // FontStatus tells what each font set would use on this machine (it runs
@@ -301,9 +319,133 @@ func (s *Service) About() about.Info { return about.Get(s.version) }
 // RemoveRunner deletes a downloaded runner that no prefix uses.
 func (s *Service) RemoveRunner(name string) error { return appmgr.RemoveRunner(name) }
 
-// InstallRunner downloads "<source>[@<version>]" and returns its name.
+// runnerTask names the runner download task: one at a time (a second
+// would only split the bandwidth), not a prefix name (those cannot start
+// with @).
+const runnerTask = "@runner"
+
+// InstallRunner downloads "<source>[@<version>]" in the background and
+// returns the task, which the page polls (Task) and may cancel
+// (CancelTask). With a download already running, it returns that one.
 func (s *Service) InstallRunner(id string) (string, error) {
-	return runner.InstallID(id, nil)
+	if t := s.tasks.running(runnerTask); t != "" {
+		return t, nil
+	}
+	return s.tasks.startCtx(runnerTask, id, true, func(ctx context.Context, log func(string), progress func(float64)) error {
+		name, err := runner.InstallID(ctx, id, runner.InstallOptions{
+			Log: lineWriter(log),
+			Progress: func(done, total int64) {
+				if total > 0 {
+					progress(float64(done) / float64(total))
+				}
+			},
+		})
+		if err == nil {
+			log(fmt.Sprintf(tr("已安装 %s", "Installed %s"), name))
+		}
+		return err
+	}), nil
+}
+
+// UpdateRunners downloads the newest release of every followed source in
+// the background (the runner page's button): the prefixes', then each
+// FlatPark app's that follows one, through its own cellar. The task as
+// InstallRunner's.
+func (s *Service) UpdateRunners() (string, error) {
+	if t := s.tasks.running(runnerTask); t != "" {
+		return t, nil
+	}
+	return s.tasks.startCtx(runnerTask, tr("更新跟随最新的 runner", "Update followed runners"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
+		// The catalog, fresh: the apps' updates are told from it.
+		_, warns, err := runner.Available(1)
+		if err != nil {
+			return err
+		}
+		for _, w := range warns {
+			log(w)
+		}
+		installed, err := appmgr.UpdateRunners(ctx, lineWriter(log), func(done, total int64) {
+			if total > 0 {
+				progress(float64(done) / float64(total))
+			}
+		})
+		var errs []error
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for _, r := range s.packageRows() {
+			if ctx.Err() != nil {
+				break
+			}
+			if r.RunnerUpdate == "" {
+				continue
+			}
+			log(fmt.Sprintf(tr("%s：更新 runner %s", "%s: updating runner %s"), r.Label, r.Runner))
+			if err := r.Package.UpdateRunner(ctx, log, progress); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", r.Label, pkgErr(err)))
+				continue
+			}
+			installed = append(installed, r.Label+" "+r.Runner+" "+r.RunnerUpdate)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if len(installed) == 0 && len(errs) == 0 {
+			log(tr("已是最新", "Up to date"))
+		} else if len(installed) > 0 {
+			log(fmt.Sprintf(tr("已更新：%s", "Updated: %s"), strings.Join(installed, ", ")))
+		}
+		return errors.Join(errs...)
+	}), nil
+}
+
+// PkgUpdateRunner has a FlatPark app's cellar update the runner it
+// follows; the app takes it up when next started. A task of the app's.
+func (s *Service) PkgUpdateRunner(name string) (string, error) {
+	pk, ok, err := s.pkgOf(name)
+	if !ok {
+		return "", fmt.Errorf("not a package: %s", name)
+	}
+	if err != nil {
+		return "", err
+	}
+	if id := s.tasks.running(name); id != "" {
+		return id, nil
+	}
+	return s.tasks.startCtx(name, tr("更新 runner", "Update the runner"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
+		if err := pk.UpdateRunner(ctx, log, progress); err != nil {
+			return pkgErr(err)
+		}
+		log(tr("完成，应用下次启动时使用新版本", "Done: the app uses it when next started"))
+		return nil
+	}), nil
+}
+
+// AutoUpdateRunners starts UpdateRunners when the settings ask for it;
+// the page calls it once, at start. "" when they do not.
+func (s *Service) AutoUpdateRunners() (string, error) {
+	if !prefs.Load().Runners.AutoUpdate {
+		return "", nil
+	}
+	return s.UpdateRunners()
+}
+
+// RunnerTask is the runner download running now, if any.
+func (s *Service) RunnerTask() string { return s.tasks.running(runnerTask) }
+
+// CancelTask stops a task that can be stopped (a runner download).
+func (s *Service) CancelTask(id string) error { return s.tasks.cancel(id) }
+
+// lineWriter turns writes into log lines.
+type lineWriter func(string)
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	for _, l := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			w(l)
+		}
+	}
+	return len(p), nil
 }
 
 type AppRow struct {
@@ -329,6 +471,24 @@ type PrefixRow struct {
 	LastRun  *launch.Meta `json:"last_run,omitempty"`
 	// Package: a FlatPark wine package's prefix (packages.go).
 	Package *packages.Package `json:"package,omitempty"`
+	// RunnerTarget: the release a runner following a source stands for;
+	// RunnerUpdate: a newer release of it, as the cached catalog knows.
+	RunnerTarget string `json:"runner_target,omitempty"`
+	RunnerUpdate string `json:"runner_update,omitempty"`
+}
+
+// runnerUpdate is the version of the newer release of the source a runner
+// follows, if the cached catalog has one; runners is where its releases
+// are (the package's, for a package). Never goes to the network.
+func runnerUpdate(follow, target, runners string) string {
+	if target == "" {
+		return ""
+	}
+	rel, ok := runner.NewestKnown(follow)
+	if !ok || !runner.Newer(rel, filepath.Join(runners, target)) {
+		return ""
+	}
+	return rel.Version
 }
 
 func (s *Service) Prefixes() ([]PrefixRow, error) {
@@ -361,6 +521,8 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 		}
 		st, _ := p.State()
 		r.Runner, r.Locale, r.FontSets = c.Runner, c.Locale, c.FontSets
+		r.RunnerTarget, _, _ = runner.Target(c.Runner)
+		r.RunnerUpdate = runnerUpdate(c.Runner, r.RunnerTarget, store.RunnersDir())
 		r.CorePack = fonts.CorePack(c.Fonts.Core)
 		switch {
 		case st.Hash == "":
@@ -569,7 +731,7 @@ func (s *Service) Create(name, runnerName, locale string, fontSets []string, cor
 			return "", err
 		}
 	}
-	if _, err := runner.Resolve(runnerName); err != nil {
+	if err := runner.Check(runnerName); err != nil {
 		return "", err
 	}
 	if fontSets == nil {
@@ -1190,7 +1352,7 @@ func (s *Service) Processes(name string) ([]runner.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := runner.Resolve(c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner)
 	if err != nil {
 		return nil, err
 	}
@@ -1219,7 +1381,7 @@ func (s *Service) EndProcesses(name string, pids []int) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.Resolve(c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner)
 	if err != nil {
 		return err
 	}
@@ -1279,7 +1441,7 @@ func (s *Service) Kill(name string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.Resolve(c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner)
 	if err != nil {
 		return err
 	}

@@ -416,7 +416,7 @@ func TestSettingsJSON(t *testing.T) {
 func TestOutsideRefused(t *testing.T) {
 	p := newPkg(t, playerToml)
 	for _, args := range [][]string{{"new", "x"}, {"create", "x"}, {"import", "bottles", "--list"}, {"import", "cellar", "--list"},
-		{"runner", "install", "kron4ek"}, {"runner", "rm", "x"}, {"runner", "list"}, {"rm", "--yes", "x"}, {"desktop"},
+		{"runner", "install", "kron4ek"}, {"runner", "rm", "x"}, {"runner", "available"}, {"runner"}, {"rm", "--yes", "x"}, {"desktop"},
 		{"extract"}, {"gui"}} {
 		_, errOut, code := p.cellar("", args...)
 		if code != 1 || !strings.Contains(errOut, "not for a package's prefix") {
@@ -437,7 +437,7 @@ func TestOutsideRefused(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.data, "prefixes")); err == nil {
 		t.Error("a prefix made in the package's data")
 	}
-	for _, args := range [][]string{{"version"}, {"list", "--json"}, {"fonts", "list", "--json"}} {
+	for _, args := range [][]string{{"version"}, {"list", "--json"}, {"fonts", "list", "--json"}, {"runner", "list", "--json"}, {"runner", "update", "--json"}} {
 		if _, errOut, code := p.cellar("", args...); code != 0 {
 			t.Errorf("%q: %s", args, errOut)
 		}

@@ -4,12 +4,15 @@
 package appmgr
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/jing2uo/cellar/internal/config"
@@ -199,23 +202,104 @@ func Remove(p *store.Prefix, id string) error {
 // and its directory, the Windows programs installed in it included.
 // RunnerUsers lists the prefixes whose cellar.toml names this runner.
 func RunnerUsers(name string) []string {
-	names, _ := store.List()
 	def, _ := runner.Default()
 	var out []string
+	for _, pc := range loaded() {
+		// The runner it names, the release a follow name stands for now,
+		// or the one its running wineserver started with.
+		target, _, _ := runner.Target(pc.c.Runner)
+		if pc.c.Runner == name || pc.c.Runner == "" && def == name || target == name || runner.Pinned(pc.p.Pfx) == name {
+			out = append(out, pc.p.Name)
+		}
+	}
+	return out
+}
+
+// Followed lists the sources prefixes follow (runner = "<source>").
+func Followed() []string {
+	var out []string
+	for _, pc := range loaded() {
+		if runner.IsFollow(pc.c.Runner) && !slices.Contains(out, pc.c.Runner) {
+			out = append(out, pc.c.Runner)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+type prefixConfig struct {
+	p *store.Prefix
+	c *config.Config
+}
+
+// loaded are the prefixes whose runners are this cellar's to look after,
+// with their configs: in a package (or pointed at one from outside) the
+// package's own, else the prefixes directory's.
+func loaded() []prefixConfig {
+	names, _ := store.List()
+	if store.Packaged() {
+		names = []string{store.PackageID()}
+	}
+	var out []prefixConfig
 	for _, n := range names {
 		p, err := store.Open(n)
 		if err != nil {
 			continue
 		}
-		c, err := p.Load()
-		if err != nil {
-			continue
-		}
-		if c.Runner == name || c.Runner == "" && def == name {
-			out = append(out, n)
+		if c, err := p.Load(); err == nil {
+			out = append(out, prefixConfig{p, c})
 		}
 	}
 	return out
+}
+
+// findRelease and installRelease reach the catalog (vars for the tests).
+var (
+	findRelease    = runner.Find
+	installRelease = runner.InstallID
+)
+
+// keepReleases is how many releases of a followed source an update keeps:
+// the newest, and the one before to go back to (runner = "<it>").
+const keepReleases = 2
+
+// UpdateRunners brings every followed source to its newest release, then
+// removes its older releases beyond keepReleases that no prefix names or
+// runs on. It gives what it installed.
+func UpdateRunners(ctx context.Context, log io.Writer, progress func(done, total int64)) ([]string, error) {
+	var installed []string
+	var errs []error
+	for _, src := range Followed() {
+		r, err := findRelease(src)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", src, err))
+			continue
+		}
+		if !r.Installed {
+			fmt.Fprintf(log, "%s: %s\n", src, r.Version)
+			name, err := installRelease(ctx, r.ID, runner.InstallOptions{Log: log, Progress: progress})
+			if err != nil {
+				if ctx.Err() != nil {
+					return installed, ctx.Err()
+				}
+				errs = append(errs, fmt.Errorf("%s: %w", src, err))
+				continue
+			}
+			installed = append(installed, name)
+		}
+		rels := runner.Releases(src)
+		for _, old := range rels[min(keepReleases, len(rels)):] {
+			if len(RunnerUsers(old)) > 0 {
+				continue
+			}
+			if err := os.RemoveAll(filepath.Join(store.RunnersDir(), old)); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			fmt.Fprintf(log, "removed %s\n", old)
+		}
+	}
+	return installed, errors.Join(errs...)
 }
 
 // RemoveRunner deletes a downloaded runner no prefix uses. The system Wine
@@ -235,7 +319,7 @@ func DeletePrefix(p *store.Prefix) error {
 		return fmt.Errorf("packaged prefixes are removed with their package")
 	}
 	if c, err := p.Load(); err == nil {
-		if r, err := runner.Resolve(c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				return err // its programs still run: keep the prefix
 			}

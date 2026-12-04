@@ -13,22 +13,17 @@
 package runner
 
 import (
-	"archive/tar"
-	"compress/gzip"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/jing2uo/cellar/internal/store"
-	"github.com/ulikunitz/xz"
 )
 
 type Runner struct {
@@ -37,6 +32,9 @@ type Runner struct {
 	Wine       string            `json:"wine"`
 	Wineserver string            `json:"wineserver"`
 	Env        map[string]string `json:"env,omitempty"` // under the prefix's env (runnerEnv)
+	// Follows is the source a follow name stands for (follow.go); Name is
+	// then the release it resolved to.
+	Follows string `json:"follows,omitempty"`
 }
 
 // ErrNone means no runner is available at all; the fix is to download one.
@@ -45,11 +43,16 @@ var ErrNone = errors.New("no Wine found: install your distribution's wine (in th
 // FlatpakWine is the org.winehq.Wine branch built on the Flatpak's runtime.
 const FlatpakWine = "flathub org.winehq.Wine//stable-26.08"
 
+// defaultSource is the source to suggest: the catalog's default where it
+// has a build for this machine, else the first that has one.
 func defaultSource() string {
 	for _, s := range Sources {
 		if s.Default {
 			return s.ID
 		}
+	}
+	if len(Sources) == 0 {
+		return "<url>"
 	}
 	return Sources[0].ID
 }
@@ -73,6 +76,16 @@ func Resolve(name string) (*Runner, error) {
 		return at("system", dirs[0])
 	case filepath.IsAbs(name):
 		return at(name, name)
+	}
+	if target, follow, err := Target(name); follow {
+		if err != nil {
+			return nil, err
+		}
+		r, err := at(target, filepath.Join(store.RunnersDir(), target))
+		if r != nil {
+			r.Follows = name
+		}
+		return r, err
 	}
 	return at(name, filepath.Join(store.RunnersDir(), name))
 }
@@ -176,7 +189,7 @@ func Infos() []Info {
 		if err != nil {
 			return
 		}
-		k := kindOf(dir)
+		k := kindOf(r.Dir) // Proton's files/, where wineRoot found the Wine
 		out = append(out, Info{Name: name, Source: src, Dir: dir, Version: r.Version(), Kind: k, Problems: problems(k), Default: name == def})
 	}
 	for i, d := range systemDirs() {
@@ -190,131 +203,6 @@ func Infos() []Info {
 		add(n, "downloaded", filepath.Join(store.RunnersDir(), n))
 	}
 	return out
-}
-
-// Install downloads a .tar.xz / .tar.gz build and unpacks it as runners/<name>.
-// name defaults to the archive's top-level directory.
-func Install(url, name string, progress io.Writer) (string, error) {
-	resp, err := http.Get(url)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	var body io.Reader = resp.Body
-	if progress != nil {
-		body = io.TeeReader(body, &counter{w: progress, total: resp.ContentLength})
-	}
-	switch {
-	case strings.HasSuffix(url, ".tar.xz"):
-		body, err = xz.NewReader(body)
-	case strings.HasSuffix(url, ".tar.gz"):
-		body, err = gzip.NewReader(body)
-	default:
-		return "", fmt.Errorf("unsupported archive %s", path.Base(url))
-	}
-	if err != nil {
-		return "", err
-	}
-
-	if err := os.MkdirAll(store.RunnersDir(), 0o755); err != nil {
-		return "", err
-	}
-	tmp, err := os.MkdirTemp(store.RunnersDir(), ".install-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(tmp)
-	top, err := untar(tar.NewReader(body), tmp)
-	if err != nil {
-		return "", err
-	}
-	if name == "" {
-		name = top
-	}
-	src := filepath.Join(tmp, top)
-	if _, err := os.Stat(filepath.Join(src, "bin", "wine")); err != nil {
-		return "", fmt.Errorf("archive has no %s/bin/wine", top)
-	}
-	dst := filepath.Join(store.RunnersDir(), name)
-	if _, err := os.Stat(dst); err == nil {
-		return "", fmt.Errorf("runner %q already installed", name)
-	}
-	return name, os.Rename(src, dst)
-}
-
-// untar extracts into dir, rejecting paths that escape it, and returns the
-// single top-level directory name.
-func untar(tr *tar.Reader, dir string) (string, error) {
-	top := ""
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		clean := filepath.Clean(h.Name)
-		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-			return "", fmt.Errorf("unsafe path in archive: %s", h.Name)
-		}
-		first := strings.SplitN(clean, "/", 2)[0]
-		if top == "" {
-			top = first
-		} else if first != top {
-			return "", errors.New("archive has more than one top-level directory")
-		}
-		dst := filepath.Join(dir, clean)
-		switch h.Typeflag {
-		case tar.TypeDir:
-			err = os.MkdirAll(dst, 0o755)
-		case tar.TypeReg:
-			err = writeFile(dst, tr, os.FileMode(h.Mode)&0o777)
-		case tar.TypeSymlink:
-			err = os.Symlink(h.Linkname, dst)
-		case tar.TypeLink:
-			err = os.Link(filepath.Join(dir, filepath.Clean(h.Linkname)), dst)
-		}
-		if err != nil {
-			return "", err
-		}
-	}
-	return top, nil
-}
-
-func writeFile(dst string, r io.Reader, mode os.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, r); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
-}
-
-type counter struct {
-	w           io.Writer
-	total, n    int64
-	lastPercent int64
-}
-
-func (c *counter) Write(p []byte) (int, error) {
-	c.n += int64(len(p))
-	if c.total > 0 {
-		if pc := c.n * 100 / c.total; pc/10 != c.lastPercent/10 {
-			c.lastPercent = pc
-			fmt.Fprintf(c.w, "  %d%%\n", pc)
-		}
-	}
-	return len(p), nil
 }
 
 // Command builds a wine invocation against prefix. env is layered over the
@@ -456,21 +344,6 @@ func (r *Runner) Environ(prefix string, env map[string]string) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
-}
-
-// InstallID installs "<source>[@<version>]" from the catalog, or a URL.
-func InstallID(id string, progress io.Writer) (string, error) {
-	if strings.Contains(id, "://") {
-		return Install(id, "", progress)
-	}
-	r, err := Find(id)
-	if err != nil {
-		return "", err
-	}
-	if r.Installed {
-		return r.InstallName(), nil
-	}
-	return Install(r.URL, r.InstallName(), progress)
 }
 
 // SevenZip finds 7-Zip: 7zz is 7-Zip's own Linux build, 7z Debian's 7zip

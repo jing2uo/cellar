@@ -138,6 +138,11 @@ select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border
 .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .sechead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.pbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.pbar > div { height: 100%; background: var(--accent); transition: width .3s; }
+.rgroup { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--mute); }
+.rrow select { width: auto; margin: 0; }
+.meta button.small { padding: 1px 8px; font-size: 12px; }
 .sechead h2 { margin: 0; }
 .form { display: grid; grid-template-columns: 120px 1fr; gap: 10px 14px; align-items: center; margin: 12px 0; }
 .form label { color: var(--mute); }
@@ -382,7 +387,9 @@ function wireNoWine() {
     b.disabled = true; b.textContent = t("下载中…");
     try { const cat = await call("Available"); const rec = (cat.releases || []).find((r) => r.default);
       if (!rec) throw new Error(t("没有找到推荐的版本：{0}", (cat.warnings || []).join(t("；"))));
-      await call("InstallRunner", rec.id); } catch (e) { fail(e); }
+      const task = await followRunnerTask(await call("InstallRunner", rec.id),
+        (tk) => { b.textContent = tk.progress >= 0 ? t("下载中 {0}%", Math.floor(tk.progress * 100)) : t("下载中…"); });
+      if (task.error) throw new Error(task.error); } catch (e) { fail(e); }
     await load();
   };
 }
@@ -400,7 +407,8 @@ async function renderMain() {
         <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
           ${pkg && p.package.running ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
           ${pkg ? `<span title="${esc(p.package.data)}">${t("FlatPark 应用 {0}", esc(p.package.id))}</span>` : ""}
-          <span>${t("runner：{0}", esc(p.runner || (pkg ? t("应用自带") : "")))}</span><span>${t("区域：{0}", p.locale ? esc(localeName(p.locale)) : t("未设置"))}</span>
+          <span ${p.runner_target ? `title="${esc(t("始终用这个源最新的版本，现为 {0}", p.runner_target))}"` : ""}>${t("runner：{0}", esc(p.runner || (pkg ? t("应用自带") : "")))}${p.runner_target ? t("（始终最新）") : ""}</span>
+          ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("下载到应用自己的 runner 目录，应用下次启动时使用") : t("下载新版本，prefix 下次启动时使用"))}">${t("更新到 {0}", esc(p.runner_update))}</button>` : ""}<span>${t("区域：{0}", p.locale ? esc(localeName(p.locale)) : t("未设置"))}</span>
           ${(p.font_sets || []).length ? `<span>${t("字体：{0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
             ? t("{0}（{1}）", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(t("、"))))}</span>` : ""}</div></div>
     </div>
@@ -421,6 +429,18 @@ async function renderMain() {
     $("#ctx").style.left = Math.max(8, r.right - $("#ctx").offsetWidth) + "px";
   };
   $("#procs").onclick = () => procs(p.name);
+  const rupd = $("#rupd");
+  if (rupd) rupd.onclick = async () => {
+    rupd.disabled = true;
+    // An app's runner is the app's: its own cellar updates it, as a task
+    // of its page; a prefix's goes with the others the runner page updates.
+    if (pkg) return startTask(p.name, () => call("PkgUpdateRunner", p.name));
+    try { const task = await followRunnerTask(await call("UpdateRunners"), (tk) => {
+      rupd.textContent = tk.progress >= 0 && !tk.done ? t("下载 {0}%", Math.floor(tk.progress * 100)) : t("下载中…"); });
+      if (task.error && task.error !== "canceled") fail(new Error(task.error)); else if (!task.error) toast(task.lines.at(-1) || t("完成"));
+    } catch (e) { fail(e); }
+    await load();
+  };
   $("#install").onclick = () => install(p.name);
   $("#addapp").onclick = () => addApp(p.name);
   document.querySelectorAll("[data-app]").forEach((b) => b.onclick = () => launch(p.name, b.dataset.app, b));
@@ -593,7 +613,10 @@ async function watchTask(name, id) {
     await new Promise((r) => setTimeout(r, 700));
   }
 }
-const kindText = (kind) => kind === "legacy" ? t("传统 32 位") : "WoW64";
+// kindText names a build by how it runs 32-bit programs (runner.kindOf).
+const kindText = (kind) => ({ legacy: t("传统 32 位"), hybrid: t("双模式"), win64: t("仅 64 位") })[kind] || "WoW64";
+const kindTitle = (kind) => ({ legacy: t("需要 32 位系统库才能跑 32 位程序"), hybrid: t("有 32 位系统库时用它们，没有时以 WoW64 模式运行"),
+  win64: t("只能运行 64 位程序") })[kind] || t("32 位程序以 WoW64 模式运行，不需要 32 位系统库");
 
 // importSection lists what one source (another cellar, Bottles) has to import.
 const importSection = (kind, title, note, rows, empty) => `<section><div class="sechead"><h2>${title}</h2><button data-pick="${kind}">${t("选择目录")}</button></div>
@@ -744,25 +767,47 @@ async function watchFontTask(id) {
 }
 
 // runnerUsers are the prefixes set to this runner; "" means the default one.
-const runnerUsers = (r) => prefixes.filter((p) => p.source === "local" && (p.runner === r.name || !p.runner && r.default)).map((p) => p.name);
+// A prefix following a source (runner = "soda") uses its newest release.
+const followTarget = (name) => (env.follow || []).find((f) => f.id === name)?.target;
+const runnerUsers = (r) => prefixes.filter((p) => p.source === "local" && (p.runner === r.name || !p.runner && r.default || followTarget(p.runner) === r.name)).map((p) => p.name);
 
-// legacyHelp says what turning on 32-bit runners lacks: in the Flatpak the
-// runtime extension (mounted at start, hence the restart), on the host the
-// distribution's 32-bit Wine.
-function legacyHelp(st) {
-  if (!st.flatpak) {
-    dialog(`<b>${t("未找到 32 位库")}</b><div class="meta">${t("请在系统里安装 Wine 的 i386（32 位）支持，再打开这个开关。")}</div>
-      <div class="row"><button id="c">${t("关闭")}</button></div>`, (d) => d.querySelector("#c").onclick = () => d.close());
-    return;
+// followRunnerTask polls a runner download until it ends, calling tick
+// with each state; it resolves to the last.
+async function followRunnerTask(id, tick) {
+  for (;;) {
+    let task;
+    try { task = await call("Task", id); } catch (e) { return { done: true, error: String(e.message || e) }; }
+    if (tick && tick(task) === false) return task;
+    if (task.done) return task;
+    await new Promise((r) => setTimeout(r, 500));
   }
-  dialog(`<b>${t("缺少 32 位运行时")}</b><div class="meta">${t("传统 32 位 runner 需要 Flatpak 的 32 位运行时。在终端里运行下面的命令，然后重新打开 Cellar：")}</div>
-    <pre class="log">${esc(st.command)}</pre>
-    <div class="row"><button id="cp">${t("复制")}</button><button id="c" class="primary">${t("关闭")}</button></div>`, (d) => {
-    d.querySelector("#c").onclick = () => d.close();
-    d.querySelector("#cp").onclick = async () => {
-      try { await call("CopyText", st.command); toast(t("已复制")); } catch (e) { fail(e); }
-    };
+}
+
+const RUNNER_GROUPS = () => [["general", t("通用 Wine")], ["gaming", t("游戏（Proton 系）")], ["bottles", t("Bottles")]];
+
+// watchRunnerTask shows a runner download above the list, with its
+// progress and a button to stop it; the list's buttons wait meanwhile.
+async function watchRunnerTask(id) {
+  const busy = (on) => document.querySelectorAll("[data-rid],#rupdate").forEach((b) => { b.disabled = on || b.dataset.installed === "1"; });
+  busy(true);
+  const task = await followRunnerTask(id, (tk) => {
+    const el = $("#rtask");
+    if (!el || !onTab("runner")) return false;
+    const pc = tk.progress >= 0 ? Math.floor(tk.progress * 100) : -1;
+    const last = tk.lines.at(-1) || t("开始…");
+    el.hidden = false;
+    el.innerHTML = tk.done ? "" : `<div class="rrow"><div class="grow"><span class="spin"></span><b>${esc(tk.title)}</b>
+        <span class="meta">${pc >= 0 && pc < 100 ? t("下载 {0}%", pc) : esc(last)}</span>
+        <div class="pbar"><div style="width:${pc >= 0 ? pc : 0}%"></div></div></div>
+      ${tk.cancelable ? `<button id="rcancel">${t("取消")}</button>` : ""}</div>`;
+    const c = $("#rcancel");
+    if (c) c.onclick = () => { c.disabled = true; call("CancelTask", id).catch(fail); };
   });
+  if (!onTab("runner")) return;
+  if (task.error === "canceled") toast(t("已取消下载"));
+  else if (task.error) fail(new Error(task.error));
+  else toast(task.lines.at(-1) || t("完成：{0}", task.title));
+  await load();
 }
 
 async function renderRunners() {
@@ -771,50 +816,67 @@ async function renderRunners() {
   $("#settab").innerHTML = `${noWine()}
     <section><h2>${t("已有")}</h2><div class="rlist">${env.runners.map((r) => `
       <div class="rrow"><div class="grow"><b>${esc(t(r.name))}</b> ${r.default ? `<span class="tag rec">${t("默认")}</span>` : ""}
-        <span class="tag">${r.source === "system" ? t("系统") : t("已下载")}</span> <span class="tag">${kindText(r.kind)}</span>
+        <span class="tag">${r.source === "system" ? t("系统") : t("已下载")}</span> <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
+        ${(env.follow || []).some((f) => f.used && f.target === r.name) ? `<span class="tag ok" title="${esc(t("有 prefix 写的是源名，用的就是这个最新版本"))}">${t("跟随最新")}</span>` : ""}
         <div class="sub">${esc(r.version)} · ${esc(r.dir)}</div>
         ${(r.problems || []).map((x) => `<div class="warn">⚠ ${esc(x)}</div>`).join("")}</div>
         ${r.source === "system" ? "" : runnerUsers(r).length
           ? `<button disabled title="${esc(t("{0} 在用，先给它们换一个 runner", runnerUsers(r).join(t("、"))))}">${t("删除")}</button>`
           : `<button data-rrm="${esc(r.name)}">${t("删除")}</button>`}</div>`).join("") || `<div class="empty">${t("还没有")}</div>`}</div></section>
-    <section><div class="sechead"><h2>${t("可下载")}</h2>
-      <label class="inline" title="${esc(t("老式 WoW 构建，需要 32 位系统库；推荐的 WoW64 版不需要"))}"><input type="checkbox" id="legacy" ${pr.runners.legacy ? "checked" : ""}>${t("显示传统 32 位 runner")}</label></div>
+    <section><div class="sechead"><h2>${t("可下载")}</h2><div class="btnrow">
+        <label class="inline" title="${esc(t("prefix 的 runner 写源名（如 soda）时跟随最新版本；打开后每次启动 Cellar 自动下载新版本，旧版本保留一个"))}"><input type="checkbox" id="autoupd" ${pr.runners.auto_update ? "checked" : ""}>${t("自动更新跟随最新的 runner")}</label>
+        <button id="rupdate" ${(env.follow || []).some((f) => f.used) ? "" : `disabled title="${esc(t("还没有 prefix 跟随最新版本"))}"`}>${t("检查更新")}</button></div></div>
+      <div id="rtask" hidden></div>
       <div id="avail" class="empty">${t("正在查询 GitHub…")}</div></section>
     <section><h2>${t("自己添加")}</h2>
       <div class="btnrow"><button id="runnerdir">${t("打开 runner 目录")}</button>
         <span class="meta">${t("自己下载解压后放进 runner 目录即可，目录里需要有 bin/wine 或 files/bin/wine。")}</span></div></section>`;
   wireNoWine();
   $("#runnerdir").onclick = () => call("OpenRunnerDir").catch(fail);
-  $("#legacy").onchange = async (ev) => {
-    const on = ev.target.checked;
-    if (on) {
-      let st;
-      try { st = await call("Legacy32"); } catch (e) { fail(e); ev.target.checked = false; return; }
-      if (!st.ok) { ev.target.checked = false; legacyHelp(st); return; }
-    }
-    try { await call("SavePrefs", { ...pr, runners: { ...pr.runners, legacy: on } }); } catch (e) { fail(e); ev.target.checked = !on; return; }
-    renderRunners();
+  $("#autoupd").onchange = async (ev) => {
+    try { await call("SavePrefs", { ...pr, runners: { ...pr.runners, auto_update: ev.target.checked } }); toast(t("已保存")); }
+    catch (e) { fail(e); ev.target.checked = !ev.target.checked; }
   };
+  $("#rupdate").onclick = async () => { try { watchRunnerTask(await call("UpdateRunners")); } catch (e) { fail(e); } };
   document.querySelectorAll("[data-rrm]").forEach((b) => b.onclick = async () => {
     if (!await ask(t("删除 runner {0}？之后可以重新下载。", b.dataset.rrm))) return;
     try { await call("RemoveRunner", b.dataset.rrm); toast(t("已删除 {0}", b.dataset.rrm)); } catch (e) { fail(e); }
     await load();
   });
-  try {
-    const cat = await call("Available");
-    if (!onTab("runner")) return;
-    $("#avail").outerHTML = `<div id="avail" class="rlist">${(cat.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}
-      ${(cat.releases || []).filter((r) => pr.runners.legacy || r.kind !== "legacy").map((r) => `<div class="rrow"><div class="grow"><b>${esc(t(r.name))}</b> <span class="mono">${esc(r.version)}</span>
-        ${r.default ? `<span class="tag rec">${t("推荐")}</span>` : ""} <span class="tag">${kindText(r.kind)}</span>
-        <div class="sub">${esc(t(r.note))}${r.size ? ` · ${(r.size / 1048576).toFixed(0)} MB` : ""}</div>
-        ${r.usable ? "" : `<div class="warn">⚠ ${t("当前环境缺 32 位支持，装上也跑不起来")}</div>`}</div>
-        <button data-rid="${esc(r.id)}" ${r.installed ? "disabled" : ""}>${r.installed ? t("已安装") : t("下载")}</button></div>`).join("")}</div>`;
-    document.querySelectorAll("[data-rid]").forEach((b) => b.onclick = async () => {
-      b.disabled = true; b.textContent = t("下载中…");
-      try { await call("InstallRunner", b.dataset.rid); } catch (e) { fail(e); b.disabled = false; b.textContent = t("下载"); return; }
-      await load();
-    });
-  } catch (e) { if (onTab("runner")) $("#avail").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; }
+  let cat, running;
+  try { [cat, running] = await Promise.all([call("Available"), call("RunnerTask")]); }
+  catch (e) { if (onTab("runner")) $("#avail").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; return; }
+  if (!onTab("runner")) return;
+  // One row per source: its newest release, the older ones in its menu.
+  const bySource = new Map();
+  for (const r of cat.releases || []) {
+    if (!bySource.has(r.source)) bySource.set(r.source, []);
+    bySource.get(r.source).push(r);
+  }
+  const relInfo = (r) => `${esc(t(r.note))}${r.size ? ` · ${mb(r.size)}` : ""}${r.sums ? "" : ` · ${t("上游未提供校验")}`}`;
+  const row = (rels) => { const r = rels[0]; return `<div class="rrow" data-src="${esc(r.source)}"><div class="grow"><b>${esc(t(r.name))}</b>
+      ${r.default ? `<span class="tag rec">${t("推荐")}</span>` : ""} ${r.update ? `<span class="tag ok">${t("有更新")}</span>` : ""}
+      <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
+      <div class="sub" data-info>${relInfo(r)}</div>
+      ${r.usable ? "" : `<div class="warn">⚠ ${t("当前环境缺 32 位支持，装上也跑不起来")}</div>`}</div>
+    ${rels.length > 1 ? `<select data-ver title="${esc(t("版本"))}">${rels.map((x, i) => `<option value="${i}">${esc(x.version)}${x.installed ? ` ✓` : ""}</option>`).join("")}</select>`
+      : `<span class="mono">${esc(r.version)}</span>`}
+    <button data-rid="${esc(r.id)}" data-installed="${r.installed ? 1 : 0}" ${r.installed ? "disabled" : ""}>${r.installed ? t("已安装") : t("下载")}</button></div>`; };
+  const groups = RUNNER_GROUPS().map(([g, title]) => {
+    const rows = [...bySource.values()].filter((rels) => rels[0].group === g).map(row);
+    return rows.length ? `<div class="rgroup">${title}</div><div class="rlist">${rows.join("")}</div>` : "";
+  }).join("");
+  $("#avail").outerHTML = `<div id="avail">${(cat.warnings || []).map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join("")}${groups}</div>`;
+  document.querySelectorAll("[data-ver]").forEach((sl) => sl.onchange = () => {
+    const rowEl = sl.closest("[data-src]"), r = bySource.get(rowEl.dataset.src)[sl.value], b = rowEl.querySelector("[data-rid]");
+    b.dataset.rid = r.id; b.dataset.installed = r.installed ? "1" : "0";
+    b.disabled = r.installed || !!$("#rtask .spin"); b.textContent = r.installed ? t("已安装") : t("下载");
+    rowEl.querySelector("[data-info]").innerHTML = relInfo(r);
+  });
+  document.querySelectorAll("[data-rid]").forEach((b) => b.onclick = async () => {
+    try { watchRunnerTask(await call("InstallRunner", b.dataset.rid)); } catch (e) { fail(e); }
+  });
+  if (running) watchRunnerTask(running);
 }
 
 async function renderGeneral() {
@@ -1407,6 +1469,10 @@ async function browse(d, name, path, act = { label: t("添加"), fn: (e) => doAd
   d.querySelectorAll("[data-k]").forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); act.fn(ents[+b.dataset.k]); });
 }
 
+// followOptions are the pickers' "always the newest" entries: a source's
+// id, which cellar.toml then names instead of a release.
+const followOptions = (cur) => (env.follow || []).map((f) => `<option value="${esc(f.id)}" ${cur === f.id ? "selected" : ""}>${esc(t("{0}（始终最新，现为 {1}）", t(f.name), f.version || f.target))}</option>`).join("");
+
 // runnerLabel is a runner as the runner pickers list it.
 const runnerLabel = (r) => `${esc(r.name)} — ${esc(r.version)}${r.problems && r.problems.length ? t("（{0}）", t("⚠ 缺 32 位支持")) : ""}`;
 
@@ -1415,8 +1481,9 @@ const runnerLabel = (r) => `${esc(r.name)} — ${esc(r.version)}${r.problems && 
 // that is gone stays listed, so saving does not quietly switch it.
 function runnerField(cur) {
   const def = env.runners.find((r) => r.default);
-  const gone = cur && !env.runners.some((r) => r.name === cur);
+  const gone = cur && !env.runners.some((r) => r.name === cur) && !(env.follow || []).some((f) => f.id === cur);
   return `<select id="rn"><option value="">${def ? t("默认（{0}）", runnerLabel(def)) : t("默认")}</option>
+    ${followOptions(cur)}
     ${env.runners.map((r) => `<option value="${esc(r.name)}" ${cur === r.name ? "selected" : ""}>${runnerLabel(r)}</option>`).join("")}
     ${gone ? `<option value="${esc(cur)}" selected>${esc(t("{0} 未找到", cur))}</option>` : ""}</select>`;
 }
@@ -1425,7 +1492,7 @@ async function newPrefix() {
   if (!env.runners.length) { openSettings("runner"); return; }
   const pr = await call("Prefs");
   dialog(`<b>${t("新建 prefix")}</b><div class="meta">${t("名称")}</div><input id="n" placeholder="${t("例如 wechat")}">
-    <div class="meta">runner</div><select id="r">${env.runners.map((r) => `<option value="${esc(r.name)}" ${r.default ? "selected" : ""}>${runnerLabel(r)}</option>`).join("")}</select>
+    <div class="meta">runner</div><select id="r">${followOptions("")}${env.runners.map((r) => `<option value="${esc(r.name)}" ${r.default ? "selected" : ""}>${runnerLabel(r)}</option>`).join("")}</select>
     <div class="meta">${t("区域")} · ${LOCALE_NOTE()}</div>${localeField(env.host_locale)}
     <div class="meta">${t("字体")}</div>${fontField(env.default_font_sets, "", pr.fonts.core)}
     <div class="meta">${t("组件")} · ${ADDONS_NOTE()}</div>${addonField(false, false)}
@@ -1452,7 +1519,19 @@ async function newPrefix() {
 
 window.addEventListener("focus", () => load(false).catch(() => {}));
 setInterval(() => { if (!document.hidden && sel && sel !== SETTINGS && $("#runs")) showRuns(sel).catch(() => {}); }, 2000);
-load().catch((e) => { $("#main").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; });
+load().then(autoUpdateRunners).catch((e) => { $("#main").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; });
+
+// autoUpdateRunners: at start, when turned on, the newest releases of the
+// sources prefixes follow come down in the background.
+async function autoUpdateRunners() {
+  let id;
+  try { id = await call("AutoUpdateRunners"); } catch { return; }
+  if (!id) return;
+  if (onTab("runner")) return watchRunnerTask(id);
+  const task = await followRunnerTask(id);
+  if (task.error && task.error !== "canceled") toast(t("runner 自动更新失败：{0}", task.error.split("\n")[0]), true);
+  else if (!task.error && task.lines.at(-1) && !task.lines.at(-1).startsWith(t("已是最新"))) { toast(task.lines.at(-1)); await load(); }
+}
 </script>
 </body>
 </html>
