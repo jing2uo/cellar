@@ -350,8 +350,17 @@ func (p *Prefix) SaveState(s *State) error {
 	return os.Rename(tmp, p.statePath())
 }
 
-// Initialized reports whether wineboot has created the prefix.
+// InitMark, in the WINEPREFIX, stands while cellar's wineboot makes the
+// prefix (reconcile.Apply).
+const InitMark = ".cellar-init"
+
+// Initialized reports whether wineboot has created the prefix. A wineboot
+// cut short (an apply canceled, or killed) may have left system.reg in a
+// prefix that is not whole; its InitMark has it made again.
 func (p *Prefix) Initialized() bool {
+	if _, err := os.Stat(filepath.Join(p.Pfx, InitMark)); err == nil {
+		return false
+	}
 	_, err := os.Stat(filepath.Join(p.Pfx, "system.reg"))
 	return err == nil
 }

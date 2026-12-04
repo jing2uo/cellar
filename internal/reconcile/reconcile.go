@@ -117,6 +117,14 @@ type Plan struct {
 	// RunProgram runs a Windows program in the prefix and waits; set by the
 	// caller (it lives in package launch, which records the run).
 	RunProgram func(exe string, args []string) error `json:"-"`
+
+	// OnEvent, if set, follows Apply through its Stages (stage.go), for a
+	// progress display; Apply's log is the same either way.
+	OnEvent func(Event) `json:"-"`
+	// Canceled, if set, is asked between steps: true stops Apply with
+	// ErrCanceled, before the next step and without recording anything.
+	// Ending what the step under way runs is the caller's.
+	Canceled func() bool `json:"-"`
 }
 
 type desired struct {
@@ -278,8 +286,10 @@ func (pl *Plan) diff(force bool) {
 	}
 
 	// Before init there is no dosdevices yet; wineboot creates z:, so plan
-	// its removal now and let Apply recompute after wineboot.
-	if !initialized && pl.want.drives["z"] == "" {
+	// its removal now and let Apply recompute after wineboot. A prefix
+	// whose init was cut short (initMark) may have z: already, planned
+	// above.
+	if _, planned := pl.drives["z"]; !initialized && !planned && pl.want.drives["z"] == "" {
 		if _, ok := pl.want.drives["z"]; ok {
 			pl.Changes = append(pl.Changes, Change{Op: "unmap", Name: "z", Value: "/"})
 		}
@@ -533,6 +543,13 @@ func hostPath(s string) (string, error) {
 	return s, nil
 }
 
+// PartialError: steps failed that Apply went past (winetricks verbs, the
+// installer skipped after them). The rest was applied and recorded, and
+// the failed steps are in the next plan.
+type PartialError struct{ msg string }
+
+func (e *PartialError) Error() string { return e.msg }
+
 // ErrBusy: the plan runs wine tools (wineboot, winetricks, the installer)
 // while programs run in the prefix.
 var ErrBusy = errors.New("programs are running in the prefix; end them first")
@@ -554,6 +571,32 @@ func (pl *Plan) NeedsIdle() bool {
 // to flush the registry (that would wait on the programs); the server writes
 // it out when it does exit. Steps that run wine tools give ErrBusy instead.
 func (pl *Plan) Apply(log func(string)) error {
+	s := pl.stager()
+	err := pl.apply(log, s)
+	if err != nil && pl.stopped() {
+		// The step under way failed because the caller ended what it ran:
+		// a cancel, not a failure to show.
+		err = ErrCanceled
+	}
+	s.finish(err)
+	return err
+}
+
+// initMark, in the WINEPREFIX, stands while cellar has a wineboot making
+// it: one cut short (canceled, killed) may well have left system.reg, but
+// the prefix is not whole, and the next apply makes it again
+// (store.Prefix.Initialized).
+const initMark = store.InitMark
+
+// stopped tells whether the caller canceled the apply.
+func (pl *Plan) stopped() bool { return pl.Canceled != nil && pl.Canceled() }
+
+func (pl *Plan) apply(log func(string), s *stager) error {
+	// say logs a step, which is also what a progress display shows of it.
+	say := func(line string) {
+		log(line)
+		s.detail(line)
+	}
 	if len(pl.Changes) > 0 && pl.Changes[0].Op == "init" && pl.Changes[0].Deferred {
 		// No prefix yet (from outside a package): nothing to do, nothing
 		// recorded; the package applies it all when it makes the prefix.
@@ -575,10 +618,28 @@ func (pl *Plan) Apply(log func(string)) error {
 		if pl.Changes[0].Op == "update" {
 			arg = "-u"
 		}
-		log(fmt.Sprintf("wineboot %s (%s)", arg, pl.Wine))
+		s.enter(StageWine)
+		say(fmt.Sprintf("wineboot %s (%s)", arg, pl.Wine))
+		mark := filepath.Join(pl.p.Pfx, initMark)
+		if arg == "-i" {
+			if err := os.MkdirAll(pl.p.Pfx, 0o755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(mark, nil, 0o644); err != nil {
+				return err
+			}
+		}
 		gecko, mono := addonsPending(pl.sets)
 		if err := pl.wineboot(arg, pl.c.Addons.Gecko && !gecko, pl.c.Addons.Mono && !mono); err != nil {
 			return err
+		}
+		if pl.stopped() {
+			return ErrCanceled // the mark stays: wineboot may have been cut short
+		}
+		if arg == "-i" {
+			if err := os.Remove(mark); err != nil {
+				return err
+			}
 		}
 		if pl.Changes[0].Op == "init" {
 			pl.st.Registry = nil
@@ -587,22 +648,35 @@ func (pl *Plan) Apply(log func(string)) error {
 		pl.diff(false)                       // dosdevices and Fonts exist now
 	}
 
+	s.enter(StageWine)
 	if err := linkAddons(pl.p.Pfx, pl.want.addons); err != nil {
 		return fmt.Errorf("add-ons: %w", err)
 	}
+	added := slices.ContainsFunc(pl.Changes, func(c Change) bool { return c.Op == "addons" })
+	gecko, mono := addonsPending(pl.sets)
+	addonBoot := gecko || mono || added
+	// The add-ons' paths go into the registry for the wineboot that takes
+	// them up: with that wineboot to come, the import is part of preparing
+	// Wine, and the configuration stage begins after it.
+	if !addonBoot {
+		s.enter(StageConfig)
+	}
 	if len(pl.sets)+len(pl.dels) > 0 {
-		log(fmt.Sprintf("registry: %d set, %d delete", count(pl.sets), count(pl.dels)))
+		say(fmt.Sprintf("registry: %d set, %d delete", count(pl.sets), count(pl.dels)))
 		if err := pl.importReg(); err != nil {
 			return err
 		}
 	}
-	added := slices.ContainsFunc(pl.Changes, func(c Change) bool { return c.Op == "addons" })
-	if gecko, mono := addonsPending(pl.sets); gecko || mono || added {
-		log("wineboot -u (Gecko / Mono)")
+	if addonBoot {
+		say("wineboot -u (Gecko / Mono)")
 		if err := pl.wineboot("-u", pl.c.Addons.Gecko, pl.c.Addons.Mono); err != nil {
 			return err
 		}
 	}
+	if pl.stopped() {
+		return ErrCanceled
+	}
+	s.enter(StageConfig)
 
 	// Failures that do not stop the rest (a font or winetricks download,
 	// often): the others still go in and the state is still recorded, marked
@@ -620,7 +694,7 @@ func (pl *Plan) Apply(log func(string)) error {
 		if err := copyFile(src, dst); err != nil {
 			return fmt.Errorf("font %s: %w", f, err)
 		}
-		log("font " + f)
+		say("font " + f)
 	}
 
 	dos := filepath.Join(pl.p.Pfx, "dosdevices")
@@ -634,20 +708,39 @@ func (pl *Plan) Apply(log func(string)) error {
 				return err
 			}
 		}
-		log(fmt.Sprintf("drive %s: -> %s", letter, orNone(target)))
+		say(fmt.Sprintf("drive %s: -> %s", letter, orNone(target)))
 	}
 
 	// winetricks.log decides which verbs are pending, so a failed one stays
 	// in the next plan.
 	depsFailed := false
-	for _, v := range pl.deps {
-		log("winetricks " + v)
-		if err := pl.winetricks(v, log); err != nil {
+	if len(pl.deps) > 0 {
+		s.enter(StageDeps)
+		s.progress(0, int64(len(pl.deps)))
+	}
+	for i, v := range pl.deps {
+		if pl.stopped() {
+			return ErrCanceled
+		}
+		say("winetricks " + v)
+		// Its output goes to the log only: a display shows the verb.
+		err := pl.winetricks(v, log)
+		if pl.stopped() {
+			return ErrCanceled // it was ended, not failed
+		}
+		if err != nil {
 			depsFailed = true
 			log("  ✗ " + v + " failed, skipped")
 			failed = append(failed, v)
 			details = append(details, err.Error())
 		}
+		s.progress(int64(i+1), int64(len(pl.deps)))
+	}
+	if depsFailed {
+		s.failed("failed: "+strings.Join(failed, " "), failed)
+	}
+	if pl.stopped() {
+		return ErrCanceled
 	}
 
 	installFP := pl.st.Install
@@ -658,23 +751,28 @@ func (pl *Plan) Apply(log func(string)) error {
 	} else if pl.install != nil && depsFailed {
 		// The installer may need what failed; it runs on the next apply.
 		log("install skipped: dependencies failed")
+		s.skip(StageInstall, ReasonDepsFailed)
 	} else if pl.install != nil {
 		run := pl.RunProgram
 		if run == nil {
 			return errors.New("install: no program runner set")
 		}
-		fp, err := pl.doInstall(pl.install, run, log)
+		s.enter(StageInstall)
+		fp, err := pl.doInstall(pl.install, run, say)
 		if err != nil {
 			return fmt.Errorf("install: %w", err)
 		}
 		installFP = fp
+	}
+	if pl.stopped() {
+		return ErrCanceled
 	}
 
 	// The fonts just copied, and any winetricks or the installer added.
 	if ch, err := fontreg.Sync(pl.r, pl.p.Pfx, pl.c.Env); err != nil {
 		return fmt.Errorf("fonts registry: %w", err)
 	} else if !ch.Empty() {
-		log(ch.String())
+		say(ch.String())
 	}
 
 	// Make wineserver flush the registry before we record success.
@@ -703,6 +801,9 @@ func (pl *Plan) Apply(log func(string)) error {
 		// Not the config's hash, so the prefix still reads as changed.
 		st.Hash = "partial:" + pl.Hash
 	}
+	if pl.stopped() {
+		return ErrCanceled
+	}
 	if err := pl.p.SaveState(st); err != nil {
 		return err
 	}
@@ -711,8 +812,8 @@ func (pl *Plan) Apply(log func(string)) error {
 		os.WriteFile(pl.p.AppliedConfig(), pl.file, 0o644)
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("failed: %s (the rest was applied)\n%s",
-			strings.Join(failed, " "), strings.Join(details, "\n"))
+		return &PartialError{fmt.Sprintf("failed: %s (the rest was applied)\n%s",
+			strings.Join(failed, " "), strings.Join(details, "\n"))}
 	}
 	return nil
 }

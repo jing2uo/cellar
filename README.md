@@ -134,6 +134,13 @@ make test
 make flatpak          # build and install the local Flatpak
 ```
 
+`make cli` and `make gui` first build the helper that draws the progress
+window of `cellar run --dialog` (`make helper`: `internal/dialog/gtkdialog`,
+GTK 3 loaded at run time), which cellar embeds. A cellar built with a plain
+`go build` has no helper: it builds and runs, but `--dialog` then only sends
+a notification. Building without make, run `make helper` first, for the same
+architecture (`GOARCH=arm64 make helper` before `GOARCH=arm64 go build`).
+
 Versions come from the `vX.Y.Z` tags (`scripts/version.sh`): a build after a
 release reports e.g. `0.1.0-3-gabc1234`. To cut a release, run the
 [release workflow](https://github.com/jing2uo/cellar/actions/workflows/release.yml)

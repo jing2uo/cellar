@@ -46,9 +46,10 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar apply <prefix> [--force] [--kill]   --kill: end what runs in it first, if a step needs that
   cellar edit <prefix> [--from F]    edit cellar.toml in $EDITOR (--from: a file, - stdin), then apply
   cellar revert <prefix>             undo cellar.toml edits made since the last apply
-  cellar run <prefix>[/<app>] [--exe X] [--trace +chan] [-- args]
+  cellar run <prefix>[/<app>] [--exe X] [--trace +chan] [--dialog] [-- args]
                                      --exe: a program in C:, a host path (an installer, .msi
-                                     too) or a Wine tool: winecfg control regedit explorer
+                                     too) or a Wine tool: winecfg control regedit explorer;
+                                     --dialog: show the setup before it in a window
   cellar config <prefix> [key=value ...]   show or change settings, applied at once:
                                      runner locale fonts=core,cjk|all|none corefonts=microsoft|liberation|default
                                      winver desktop=WxH|off dpi=N|auto gecko=on|off mono=on|off
@@ -127,6 +128,9 @@ func main() {
 	// Not for people: how a wine command reaches a server in another
 	// Flatpak instance (runner.Command).
 	cmds[runner.ProxyCommand] = func(a []string) error { os.Exit(runner.Proxy(a)); return nil }
+	// Not for people either: the progress window run through with made-up
+	// events, to look at it (dialog_demo.go).
+	cmds["__dialog-demo"] = cmdDialogDemo
 	f, ok := cmds[os.Args[1]]
 	if ok && store.External() {
 		if err := outsideAllowed(os.Args[1], os.Args[2:]); err != nil {
@@ -136,7 +140,7 @@ func main() {
 	if !ok && store.InPackage() {
 		// Inside a package the launcher is called as `cellar [files...]`
 		// (the .desktop Exec): run the default app with them.
-		os.Exit(finish(runPackaged(append([]string{"--"}, os.Args[1:]...))))
+		os.Exit(finish(runPackaged(launcherArgs(os.Args[1:]))))
 	}
 	if !ok {
 		if os.Args[1] == "help" || os.Args[1] == "-h" || os.Args[1] == "--help" {
@@ -147,6 +151,17 @@ func main() {
 		os.Exit(2)
 	}
 	os.Exit(finish(exit(f(os.Args[2:]))))
+}
+
+// launcherArgs are run's arguments for a package's launcher called with
+// args (`cellar [--dialog] [files...]`): all of them files, but a first
+// --dialog, and only there: a file may be called anything.
+func launcherArgs(args []string) []string {
+	var flags []string
+	if len(args) > 0 && args[0] == "--dialog" {
+		flags, args = []string{"--dialog"}, args[1:]
+	}
+	return append(append(flags, "--"), args...)
 }
 
 // finish lets go of a package prefix's run lock, once the wineserver
@@ -801,6 +816,13 @@ func applyBeforeRun(p *store.Prefix, c *config.Config) error {
 		fmt.Fprintln(os.Stderr, "cellar: apply put off: other programs are running in the prefix")
 		return nil
 	}
+	if partial := (*reconcile.PartialError)(nil); errors.As(err, &partial) {
+		// What failed (a winetricks verb, say) is retried on the next
+		// launch; it does not keep the app from starting.
+		fmt.Fprintln(os.Stderr, "cellar: apply before run:", err)
+		fmt.Fprintln(os.Stderr, "cellar: starting the app anyway; the failed steps are retried on its next launch")
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("apply before run: %w", err)
 	}
@@ -811,6 +833,7 @@ func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	exe := fs.String("exe", "", "run this program instead of an app")
 	trace := fs.String("trace", "", "WINEDEBUG channels")
+	dlg := fs.Bool("dialog", false, "show the apply before the launch in a window")
 	pos, rest, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -831,7 +854,12 @@ func cmdRun(args []string) error {
 	// Plan on every launch, not only when cellar.toml changed: a new cellar
 	// (or a package update) can change what the same file means, and links,
 	// fonts or drives can drift. The plan is cheap; apply runs only if due.
-	if err := applyBeforeRun(p, c); err != nil {
+	if *dlg {
+		err = applyWithDialog(p, c, appTitle(p, c, app, *exe))
+	} else {
+		err = applyBeforeRun(p, c)
+	}
+	if err != nil {
 		return err
 	}
 	r, err := runner.Resolve(c.Runner)

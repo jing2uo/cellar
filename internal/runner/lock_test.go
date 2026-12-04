@@ -146,15 +146,22 @@ func held(t *testing.T, path string) bool {
 	return !free
 }
 
-// within tells whether fn returns in d; it is left running otherwise.
-func within(d time.Duration, fn func()) bool {
-	done := make(chan struct{})
-	go func() { fn(); close(done) }()
+// background runs fn on its own; its result comes on the channel once it
+// returns. The result goes only through the channel, so a test that stops
+// waiting never reads what fn may still be writing (go test -race).
+func background[T any](fn func() T) <-chan T {
+	ch := make(chan T, 1)
+	go func() { ch <- fn() }()
+	return ch
+}
+
+// await waits up to d for ch's value; ok is false if it did not come.
+func await[T any](ch <-chan T, d time.Duration) (v T, ok bool) {
 	select {
-	case <-done:
-		return true
+	case v = <-ch:
+		return v, true
 	case <-time.After(d):
-		return false
+		return v, false
 	}
 }
 
@@ -299,8 +306,8 @@ func TestOutsideJoinsOutside(t *testing.T) {
 	if PackageRunning() {
 		t.Fatal("Cellar's group taken for the package")
 	}
-	var cmd *exec.Cmd
-	if !within(time.Second, func() { cmd = (&Runner{Wine: "/bin/sleep"}).Command(pfx, nil, "60") }) {
+	cmd, ok := await(background(func() *exec.Cmd { return (&Runner{Wine: "/bin/sleep"}).Command(pfx, nil, "60") }), time.Second)
+	if !ok {
 		t.Fatal("waited for the other cellar")
 	}
 	if cmd.Err != nil || len(cmd.ExtraFiles) != 1 {
@@ -347,31 +354,41 @@ func TestApplyMutex(t *testing.T) {
 	hold(t, filepath.Join(data, "run.lock"), "sh")
 	// Another cellar's apply is on.
 	release := hold(t, filepath.Join(data, "apply.lock"), "ex")
-	var second func()
-	if within(500*time.Millisecond, func() { second, _ = Maintain(pfx) }) {
+	// Asked without waiting, it says so (run --dialog then shows it).
+	if r, err := TryMaintain(pfx); err != ErrApplying {
+		t.Fatalf("try: %v", err)
+	} else if r != nil {
+		t.Fatal("try: a release for nothing taken")
+	}
+	maintain := func() func() {
+		r, _ := Maintain(pfx)
+		return r
+	}
+	second := background(maintain)
+	if _, ok := await(second, 500*time.Millisecond); ok {
 		t.Fatal("two applies at once")
 	}
 	release()
-	deadline := time.Now().Add(5 * time.Second)
-	for second == nil && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if second == nil {
+	releaseSecond, ok := await(second, 5*time.Second)
+	if !ok || releaseSecond == nil {
 		t.Fatal("the second apply never started")
 	}
 	// And within one process, two in turn.
-	var third func()
-	if within(300*time.Millisecond, func() { third, _ = Maintain(pfx) }) {
+	third := background(maintain)
+	if _, ok := await(third, 300*time.Millisecond); ok {
 		t.Fatal("two applies at once in one process")
 	}
-	second()
-	for i := 0; i < 100 && third == nil; i++ {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if third == nil {
+	releaseSecond()
+	releaseThird, ok := await(third, 2*time.Second)
+	if !ok || releaseThird == nil {
 		t.Fatal("never got its turn")
 	}
-	third()
+	releaseThird()
+	if r, err := TryMaintain(pfx); err != nil {
+		t.Fatalf("try, free: %v", err)
+	} else {
+		r()
+	}
 	// Other prefixes have no mutex.
 	if r, err := Maintain(t.TempDir()); err != nil {
 		t.Fatal(err)

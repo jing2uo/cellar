@@ -361,6 +361,19 @@ func Claim(prefix string, cmd *exec.Cmd) error {
 // the package, never interleave their steps on the prefix and its state.
 // For other prefixes it takes nothing.
 func Maintain(prefix string) (release func(), err error) {
+	return maintain(prefix, false)
+}
+
+// ErrApplying: TryMaintain found another apply under way on the prefix.
+var ErrApplying = errors.New("another apply is under way on the prefix")
+
+// TryMaintain is Maintain without the wait: ErrApplying if another apply
+// holds the mutex, so the caller can say it waits before it does.
+func TryMaintain(prefix string) (release func(), err error) {
+	return maintain(prefix, true)
+}
+
+func maintain(prefix string, nb bool) (release func(), err error) {
 	s := sessionFor(prefix)
 	if s == nil {
 		return func() {}, nil
@@ -369,8 +382,11 @@ func Maintain(prefix string) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := flock(f, syscall.LOCK_EX, false); err != nil {
+	if err := flock(f, syscall.LOCK_EX, nb); err != nil {
 		f.Close()
+		if nb && errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrApplying
+		}
 		return nil, err
 	}
 	return func() { f.Close() }, nil
