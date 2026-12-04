@@ -53,6 +53,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      runner locale fonts=core,cjk|all|none corefonts=microsoft|liberation|default
                                      winver desktop=WxH|off dpi=N|auto gecko=on|off mono=on|off
   cellar deps <prefix> [add|rm <verb>...]  winetricks verbs (dlls, fonts); add installs at once
+                                     (alias: winetricks)
   cellar deps common                 the verbs most programs need
   cellar deps search <word>...       find winetricks verbs
   cellar fonts [list] | get <pack> | rm <pack> | policy [host-first|library-only] | core [liberation|microsoft]
@@ -111,7 +112,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"new": cmdNew, "create": cmdNew, "rm": cmdRm, "mv": cmdMv, "rename": cmdMv, "list": cmdList, "inspect": cmdInspect, "plan": cmdPlan,
-		"apply": cmdApply, "config": cmdConfig, "deps": cmdDeps, "fonts": cmdFonts, "revert": cmdRevert, "run": cmdRun, "logs": cmdLogs, "kill": cmdKill, "ps": cmdPs, "block": cmdBlock,
+		"apply": cmdApply, "config": cmdConfig, "deps": cmdDeps, "winetricks": cmdDeps, "fonts": cmdFonts, "revert": cmdRevert, "run": cmdRun, "logs": cmdLogs, "kill": cmdKill, "ps": cmdPs, "block": cmdBlock,
 		"desktop": cmdDesktop, "import": cmdImport, "app": cmdApp, "runner": cmdRunner,
 		"gui": func(a []string) error {
 			view := ""
@@ -761,7 +762,7 @@ func realPath(path string) string {
 // commands go through). Anything else would act on the package's data
 // directory as if it were cellar's own home.
 var outsideCommands = map[string]bool{
-	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "fonts": true,
+	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "winetricks": true, "fonts": true,
 	"revert": true, "run": true, "logs": true, "kill": true, "ps": true, "block": true, "app": true, "edit": true,
 	"icon": true, "version": true, "about": true, runner.ProxyCommand: true,
 }
