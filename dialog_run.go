@@ -19,7 +19,8 @@ import (
 	"github.com/jing2uo/cellar/internal/store"
 )
 
-// applyWithDialog is applyBeforeRun for `run --dialog`: the same apply and
+// applyWithDialog is applyBeforeRun for `run --dialog` (and `apply
+// --dialog`, force from its --force): the same apply and
 // the same lines on stderr, and a window showing its stages, for a launch
 // from the menu, where nobody sees stderr. The window only opens when
 // there is work for it (or another apply to wait for), and only shows if
@@ -32,7 +33,7 @@ import (
 // As without --dialog, failed steps the apply went past (a winetricks
 // verb, the installer skipped after it) do not stop the launch: the window
 // showed them, and they are retried on the next one.
-func applyWithDialog(p *store.Prefix, c *config.Config, app string) error {
+func applyWithDialog(p *store.Prefix, c *config.Config, app string, force bool) error {
 	var d *dialog.Dialog
 	defer func() {
 		if d != nil {
@@ -73,7 +74,7 @@ func applyWithDialog(p *store.Prefix, c *config.Config, app string) error {
 		}
 		downloaded = true
 	}
-	pl, err := reconcile.Compute(p, c, false)
+	pl, err := reconcile.Compute(p, c, force)
 	if err != nil {
 		return err
 	}

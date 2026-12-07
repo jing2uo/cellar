@@ -46,7 +46,10 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      nothing may run in it
   cellar inspect <prefix>            effective config, defaults merged in
   cellar plan <prefix> [--force]     what apply would change
-  cellar apply <prefix> [--force] [--kill]   --kill: end what runs in it first, if a step needs that
+  cellar apply <prefix> [--force] [--kill] [--dialog]
+                                     --kill: end what runs in it first, if a step needs that;
+                                     --dialog: show it in a window, as run --dialog (for a
+                                     launcher script that applies before its own steps)
   cellar edit <prefix> [--from F]    edit cellar.toml in $EDITOR (--from: a file, - stdin), then apply
   cellar revert <prefix>             undo cellar.toml edits made since the last apply
   cellar run <prefix>[/<app>] [--exe X] [--trace +chan] [--dialog] [-- args]
@@ -675,10 +678,14 @@ func cmdApply(args []string) error {
 	fs := flag.NewFlagSet("apply", flag.ContinueOnError)
 	force := fs.Bool("force", false, "rewrite every managed value")
 	kill := fs.Bool("kill", false, "end the prefix's programs first if a step needs that")
+	dlg := fs.Bool("dialog", false, "show the apply in a window, as run --dialog")
 	fs.BoolVar(&jsonLines, "json-lines", false, "progress as JSON lines")
 	pos, _, err := parse(fs, args)
 	if err != nil {
 		return err
+	}
+	if *dlg && (*kill || jsonLines || jsonOut) {
+		return errors.New("apply: --dialog goes without --kill, --json-lines and --json")
 	}
 	p, c, _, err := open(pos)
 	if err != nil {
@@ -686,6 +693,18 @@ func cmdApply(args []string) error {
 	}
 	if p.External && !p.Initialized() {
 		return runner.ErrNoPrefixYet
+	}
+	if *dlg {
+		// A launcher script's first step (`cellar apply --dialog`, then its
+		// own, then `cellar run`): the apply as run --dialog makes it, in
+		// the window, a failed step it went past not stopping the script.
+		if err := applyWithDialog(p, c, appTitle(p, c, "", ""), *force); err != nil {
+			return err
+		}
+		if p, err := store.Open(p.Name); err == nil {
+			return appmgr.RefreshDesktop(selfBin(), p)
+		}
+		return nil
 	}
 	// One apply at a time on a package's prefix (runner.Maintain).
 	release, err := runner.Maintain(p.Pfx)
@@ -869,7 +888,7 @@ func cmdRun(args []string) error {
 	// (or a package update) can change what the same file means, and links,
 	// fonts or drives can drift. The plan is cheap; apply runs only if due.
 	if *dlg {
-		err = applyWithDialog(p, c, appTitle(p, c, app, *exe))
+		err = applyWithDialog(p, c, appTitle(p, c, app, *exe), false)
 	} else {
 		err = applyBeforeRun(p, c)
 	}

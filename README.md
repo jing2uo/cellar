@@ -149,7 +149,7 @@ make flatpak          # build and install the local Flatpak
 ```
 
 `make cli` and `make gui` first build the helper that draws the progress
-window of `cellar run --dialog` (`make helper`: `internal/dialog/gtkdialog`,
+window of `cellar run --dialog` and `cellar apply --dialog` (`make helper`: `internal/dialog/gtkdialog`,
 GTK 3 loaded at run time), which cellar embeds. A cellar built with a plain
 `go build` has no helper: it builds and runs, but `--dialog` then only sends
 a notification. Building without make, run `make helper` first, for the same
