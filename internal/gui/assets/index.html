@@ -618,7 +618,7 @@ async function renderMain() {
       <div class="app" data-id="${esc(a.id)}"><div class="top">${a.icon ? `<img src="${a.icon}" draggable="false">` : `<span class="noico">${esc([...a.name][0] || "?")}</span>`}<b title="${esc(a.name)}">${esc(a.name)}</b>
         <button class="dots" data-appmenu="${esc(a.id)}" title="${t("More actions")}">⋯</button></div>
       <code title="${esc(a.exe)}">${esc(a.exe)}</code>
-      <div class="btns">${pkg ? `<span class="meta" title="${esc(t("It runs in the app's own sandbox, with its own permissions"))}">${t("Start from the app menu")}</span>`
+      <div class="btns">${pkg && !env.pkg_start ? `<span class="meta" title="${esc(t("It runs in the app's own sandbox, with its own permissions"))}">${t("Start from the app menu")}</span>`
         : `<button data-app="${esc(a.id)}">${t("Launch")}</button>`}</div></div>`).join("") || `<div class="empty">${t("No apps yet. Run the installer, then add the app.")}</div>`}</div></section>
     <div id="plan"></div>
     <section><div class="sechead"><h2>${t("Run history")}</h2><button id="clearruns" hidden>${t("Clear")}</button></div><div id="runs" class="empty">${t("Loading…")}</div></section>
