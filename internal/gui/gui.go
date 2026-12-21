@@ -104,6 +104,7 @@ type Service struct {
 type Env struct {
 	Version  string        `json:"version"`
 	Home     string        `json:"home"`
+	UserHome string        `json:"user_home"` // the GUI shows paths under it as ~
 	Packaged bool          `json:"packaged"`
 	Flatpak  bool          `json:"flatpak"`
 	Runners  []runner.Info `json:"runners"`
@@ -125,11 +126,12 @@ type Env struct {
 func (s *Service) Env() Env {
 	def, _ := runner.Default()
 	infos := runner.Infos()
+	userHome, _ := os.UserHomeDir()
 	if infos == nil {
 		infos = []runner.Info{}
 	}
 	return Env{
-		Version: s.version, Home: store.Home(), Packaged: store.Packaged(), Flatpak: runner.InFlatpak(),
+		Version: s.version, Home: store.Home(), UserHome: userHome, Packaged: store.Packaged(), Flatpak: runner.InFlatpak(),
 		Runners: infos, Default: def, Follow: follows(infos),
 		Locales: config.Locales, FontSets: config.FontSets,
 		HostLocale: config.HostLocale(), DefaultFontSets: config.DefaultFontSets(config.HostLocale()),
