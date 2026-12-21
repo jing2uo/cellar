@@ -370,6 +370,44 @@ func (e *Editor) RenameApp(id, name string) bool {
 	return true
 }
 
+// SetAppArgs sets the arguments of the app with this id; none removes the
+// key.
+func (e *Editor) SetAppArgs(id string, args []string) bool {
+	start, end := e.app(id)
+	if start < 0 {
+		return false
+	}
+	k := e.findKey(start+1, end, "args")
+	if k >= 0 {
+		// A hand-written array may run over several lines: take them all.
+		last := k
+		for last < end-1 && !strings.Contains(e.lines[last], "]") {
+			last++
+		}
+		e.lines = append(e.lines[:k+1], e.lines[last+1:]...)
+	}
+	if len(args) == 0 {
+		if k >= 0 {
+			e.lines = append(e.lines[:k], e.lines[k+1:]...)
+		}
+		return true
+	}
+	parts := make([]string, len(args))
+	for i, x := range args {
+		parts[i] = quote(x)
+	}
+	line := "args = [" + strings.Join(parts, ", ") + "]"
+	if k >= 0 {
+		e.lines[k] = line
+		return true
+	}
+	if k = e.findKey(start+1, end, "exe"); k < 0 {
+		k = e.findKey(start+1, end, "id")
+	}
+	e.lines = append(e.lines[:k+1], append([]string{line}, e.lines[k+1:]...)...)
+	return true
+}
+
 // Save writes the file if it still loads; otherwise nothing changes.
 func (e *Editor) Save() error {
 	tmp := e.path + ".edit"

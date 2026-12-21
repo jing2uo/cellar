@@ -74,6 +74,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar desktop <prefix>[/<app>] [--remove]
   cellar app discover <prefix>       programs installed but not added yet
   cellar app add <prefix> <C:\path.exe> [--name N] [--args "..."] [--workdir W] [--no-desktop]
+  cellar app args <prefix> <id> [--args='...']  show, or set ('' clears), an app's arguments
   cellar app rm <prefix> <id>
   cellar app rename <prefix> <id> <name>
   cellar import bottles [--list] [--dir D] [<bottle>...] [--as NAME]
@@ -500,10 +501,11 @@ type listRow struct {
 }
 
 type listApp struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Exe  string `json:"exe"`
-	Icon string `json:"icon,omitempty"` // a file
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Exe  string   `json:"exe"`
+	Args []string `json:"args,omitempty"`
+	Icon string   `json:"icon,omitempty"` // a file
 }
 
 func cmdList(args []string) error {
@@ -580,7 +582,7 @@ func listOne(n string) listRow {
 	}
 	for _, a := range c.Apps {
 		r.Apps = append(r.Apps, a.ID)
-		la := listApp{ID: a.ID, Name: or(a.Name, a.ID), Exe: a.Exe}
+		la := listApp{ID: a.ID, Name: or(a.Name, a.ID), Exe: a.Exe, Args: a.Args}
 		if a.Icon != "" {
 			la.Icon = filepath.Join(p.Dir, a.Icon)
 		}
@@ -1237,7 +1239,7 @@ func cmdImport(args []string) error {
 
 func cmdApp(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: cellar app discover|add|rm <prefix> ...")
+		return errors.New("usage: cellar app discover|add|args|rename|rm <prefix> ...")
 	}
 	fs := flag.NewFlagSet("app", flag.ContinueOnError)
 	name := fs.String("name", "", "app name")
@@ -1289,6 +1291,32 @@ func cmdApp(args []string) error {
 		}
 		if jsonOut {
 			emit(map[string]string{"removed": rest[0]})
+		}
+	case "args":
+		// The arguments as one Windows command line: --args=... takes one
+		// that starts with "-" too.
+		if len(rest) != 1 {
+			return errors.New(`usage: cellar app args <prefix> <id> [--args='command line']`)
+		}
+		set := false
+		fs.Visit(func(f *flag.Flag) { set = set || f.Name == "args" })
+		if !set {
+			a, err := c.App(rest[0])
+			if err != nil {
+				return err
+			}
+			if jsonOut {
+				emit(map[string]any{"id": a.ID, "args": a.Args})
+			} else {
+				fmt.Println(winapp.JoinArgs(a.Args))
+			}
+			return nil
+		}
+		if err := appmgr.SetArgs(p, rest[0], *appArgs); err != nil {
+			return err
+		}
+		if jsonOut {
+			emit(map[string]any{"id": rest[0], "args": winapp.SplitArgs(*appArgs)})
 		}
 	case "rename":
 		if len(rest) != 2 {

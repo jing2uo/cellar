@@ -84,6 +84,7 @@ cellar new office --locale zh_CN        # create a prefix and apply it
 cellar run office --exe ~/Downloads/setup.exe
 cellar app discover office              # programs installed but not added yet
 cellar app add office 'C:\Program Files\App\app.exe'
+cellar app args office app --args='-lang en "C:\My Files\a.doc"'  # stored, used by every launch
 cellar run office/app
 
 cellar config office winver=win10 dpi=144

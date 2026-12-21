@@ -207,3 +207,31 @@ func TestWriteAddons(t *testing.T) {
 		t.Fatalf("empty table kept:\n%s", b)
 	}
 }
+
+func TestSetAppArgs(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cellar.toml")
+	os.WriteFile(p, []byte("runner = \"system\"\n\n[[apps]]\nid = \"a\"\nexe = 'C:\\a.exe'\nargs = [\n  \"-x\",\n  \"y\",\n]\nworkdir = 'C:\\'\n"), 0o644)
+	e, _ := Edit(p)
+	e.AddApp(App{ID: "b", Exe: `C:\b.exe`})
+	if !e.SetAppArgs("a", []string{`C:\Program Files\x`, `"q"`}) || !e.SetAppArgs("b", []string{"-f"}) || e.SetAppArgs("c", nil) {
+		t.Fatal("set result")
+	}
+	if err := e.Save(); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := Load(p)
+	if a := c.Apps[0]; len(a.Args) != 2 || a.Args[0] != `C:\Program Files\x` || a.Args[1] != `"q"` || a.Workdir != `C:\` {
+		t.Errorf("a: %+v", a)
+	}
+	if b := c.Apps[1]; len(b.Args) != 1 || b.Args[0] != "-f" {
+		t.Errorf("b: %+v", b)
+	}
+	e, _ = Edit(p)
+	e.SetAppArgs("a", nil)
+	if err := e.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ = Load(p); len(c.Apps[0].Args) != 0 || c.Apps[0].Workdir != `C:\` {
+		t.Errorf("cleared: %+v", c.Apps[0])
+	}
+}

@@ -181,10 +181,11 @@ type Row struct {
 }
 
 type RowApp struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Exe  string `json:"exe"`
-	Icon string `json:"icon"` // a file
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Exe  string   `json:"exe"`
+	Args []string `json:"args,omitempty"`
+	Icon string   `json:"icon"` // a file
 }
 
 // Row asks the package's cellar for its prefix, and fills in p's Running
@@ -385,6 +386,11 @@ func (p *Package) AddApp(prog winapp.Program) (string, error) {
 
 func (p *Package) RenameApp(id, name string) error {
 	return p.run(nil, nil, "app", "rename", id, name)
+}
+
+// SetAppArgs sets an app's arguments from a Windows command line.
+func (p *Package) SetAppArgs(id, cmdline string) error {
+	return p.run(nil, nil, "app", "args", id, "--args="+cmdline)
 }
 
 func (p *Package) RemoveApp(id string) error { return p.run(nil, nil, "app", "rm", id) }
