@@ -699,6 +699,20 @@ func (s *Service) SaveConfig(name, text string) error {
 	return appmgr.SaveConfig(s.self, p, text)
 }
 
+// Tweaks are the advanced settings' switches.
+func (s *Service) Tweaks() []config.Tweak { return config.Tweaks }
+
+// TweakState is each switch's choice in a cellar.toml text not saved yet.
+func (s *Service) TweakState(text string) (map[string]string, error) {
+	return config.TweakState(text)
+}
+
+// SetTweak sets a switch in a cellar.toml text and returns the text; the
+// advanced settings dialog saves it with SaveConfig.
+func (s *Service) SetTweak(text, id, choice string) (string, error) {
+	return config.SetTweak(text, id, choice)
+}
+
 // Launch starts `cellar run` detached and returns at once; the run shows up
 // in Runs when it ends.
 func (s *Service) Launch(name, app, exe string) error {

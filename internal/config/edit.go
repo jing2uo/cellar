@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,8 +24,19 @@ func Edit(path string) (*Editor, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Editor{path: path, lines: strings.Split(strings.TrimRight(string(b), "\n"), "\n")}, nil
+	e := EditText(string(b))
+	e.path = path
+	return e, nil
 }
+
+// EditText is an Editor over text not saved anywhere yet: Text gives the
+// result. Save needs Edit's file.
+func EditText(text string) *Editor {
+	return &Editor{lines: strings.Split(strings.TrimRight(text, "\n"), "\n")}
+}
+
+// Text is the edited file.
+func (e *Editor) Text() string { return strings.Join(e.lines, "\n") + "\n" }
 
 var (
 	headerRe = regexp.MustCompile(`^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$`)
@@ -40,11 +52,61 @@ func unquoteKey(k string) string {
 	return strings.Trim(k, "'")
 }
 
+// headerPath splits a table header's dotted key into its parts, unquoted:
+// registry.'HKCU\Software\Wine' is [registry HKCU\Software\Wine].
+func headerPath(h string) []string {
+	var parts []string
+	var cur strings.Builder
+	for i := 0; i < len(h); i++ {
+		switch c := h[i]; c {
+		case '"':
+			j := i + 1
+			for j < len(h) && h[j] != '"' {
+				if h[j] == '\\' {
+					j++
+				}
+				j++
+			}
+			j = min(j, len(h)-1)
+			cur.WriteString(unquoteKey(h[i : j+1]))
+			i = j
+		case '\'':
+			j := strings.IndexByte(h[i+1:], '\'')
+			if j < 0 {
+				j = len(h) - i - 1
+			}
+			cur.WriteString(h[i+1 : i+1+j])
+			i += j + 1
+		case '.':
+			parts = append(parts, cur.String())
+			cur.Reset()
+		case ' ', '\t':
+		default:
+			cur.WriteByte(c)
+		}
+	}
+	return append(parts, cur.String())
+}
+
+// pathKey renders a table path as a header's dotted key, a part that is no
+// bare key as a literal string (registry keys are full of backslashes).
+func pathKey(path []string) string {
+	parts := make([]string, len(path))
+	for i, p := range path {
+		if bareKey.MatchString(p) {
+			parts[i] = p
+		} else {
+			parts[i] = literal(p)
+		}
+	}
+	return strings.Join(parts, ".")
+}
+
 // section returns [start, end) of a table's body; start = -1 if absent. The
-// top level is name "".
-func (e *Editor) section(name string) (int, int) {
+// top level is the nil path.
+func (e *Editor) section(path []string) (int, int) {
 	start := -1
-	if name == "" {
+	if len(path) == 0 {
 		start = 0
 	}
 	for i, l := range e.lines {
@@ -55,7 +117,7 @@ func (e *Editor) section(name string) (int, int) {
 		if start >= 0 {
 			return start, i
 		}
-		if !strings.HasPrefix(strings.TrimSpace(l), "[[") && unquoteKey(m[1]) == name {
+		if !strings.HasPrefix(strings.TrimSpace(l), "[[") && len(path) > 0 && slices.Equal(headerPath(m[1]), path) {
 			start = i + 1
 		}
 	}
@@ -77,7 +139,7 @@ func (e *Editor) findKey(from, to int, key string) int {
 // Set sets a top-level key to a TOML literal, or removes it when literal is
 // "". A trailing comment on the line is kept.
 func (e *Editor) Set(key, literal string) {
-	start, end := e.section("")
+	start, end := e.section(nil)
 	i := e.findKey(start, end, key)
 	if literal == "" {
 		if i >= 0 {
@@ -106,27 +168,27 @@ func (e *Editor) Set(key, literal string) {
 // SetIn sets key in a flat [table] to a TOML literal, or removes it when
 // literal is ""; the table is added (before the [[apps]]) when missing.
 func (e *Editor) SetIn(table, key, literal string) {
-	start, end := e.section(table)
+	e.SetInPath([]string{table}, key, literal)
+}
+
+// SetInPath is SetIn for a table by its dotted path, such as
+// [registry 'HKCU\Software\Wine\Direct3D']; a table left empty goes.
+func (e *Editor) SetInPath(path []string, key, literal string) {
+	start, end := e.section(path)
 	line := tomlKey(key) + " = " + literal
 	if start < 0 {
 		if literal == "" {
 			return
 		}
-		at := len(e.lines)
-		for i, l := range e.lines {
-			if strings.HasPrefix(strings.TrimSpace(l), "[[") {
-				at = i
-				break
-			}
-		}
-		block := []string{"", "[" + tomlKey(table) + "]", line}
+		at := e.newTableAt()
+		block := []string{"", "[" + pathKey(path) + "]", line}
 		e.lines = append(e.lines[:at], append(block, e.lines[at:]...)...)
 		return
 	}
 	if i := e.findKey(start, end, key); i >= 0 {
 		if literal == "" {
 			e.lines = append(e.lines[:i], e.lines[i+1:]...)
-			e.dropEmpty(table)
+			e.dropEmpty(path)
 			return
 		}
 		if c := trailingComment(e.lines[i]); c != "" {
@@ -145,9 +207,26 @@ func (e *Editor) SetIn(table, key, literal string) {
 	e.lines = append(e.lines[:at], append([]string{line}, e.lines[at:]...)...)
 }
 
+// newTableAt is where a new table goes: before the first [[apps]] so
+// tables stay together, and before the blank lines ahead of it, so the
+// table removed again leaves the file as it was.
+func (e *Editor) newTableAt() int {
+	at := len(e.lines)
+	for i, l := range e.lines {
+		if strings.HasPrefix(strings.TrimSpace(l), "[[") {
+			at = i
+			break
+		}
+	}
+	for at > 0 && strings.TrimSpace(e.lines[at-1]) == "" {
+		at--
+	}
+	return at
+}
+
 // dropEmpty removes a table left with no keys (comments count as content).
-func (e *Editor) dropEmpty(table string) {
-	start, end := e.section(table)
+func (e *Editor) dropEmpty(path []string) {
+	start, end := e.section(path)
 	if start < 0 {
 		return
 	}
@@ -160,13 +239,17 @@ func (e *Editor) dropEmpty(table string) {
 	if h > 0 && strings.TrimSpace(e.lines[h-1]) == "" {
 		h--
 	}
+	// The blank lines that set the next table apart stay with it.
+	if end < len(e.lines) {
+		end = start
+	}
 	e.lines = append(e.lines[:h], e.lines[end:]...)
 }
 
 // SetTable replaces a flat table's entries with values (string values),
 // keeping comment lines inside it; an empty map removes the table.
 func (e *Editor) SetTable(name string, values map[string]string) {
-	start, end := e.section(name)
+	start, end := e.section([]string{name})
 	keys := make([]string, 0, len(values))
 	for k := range values {
 		keys = append(keys, k)
@@ -180,14 +263,7 @@ func (e *Editor) SetTable(name string, values map[string]string) {
 		if len(values) == 0 {
 			return
 		}
-		// Before the first [[apps]] so tables stay together.
-		at := len(e.lines)
-		for i, l := range e.lines {
-			if strings.HasPrefix(strings.TrimSpace(l), "[[") {
-				at = i
-				break
-			}
-		}
+		at := e.newTableAt()
 		block := append([]string{"", "[" + tomlKey(name) + "]"}, body...)
 		e.lines = append(e.lines[:at], append(block, e.lines[at:]...)...)
 		return
@@ -308,8 +384,10 @@ func (e *Editor) Save() error {
 	return os.Rename(tmp, e.path)
 }
 
+var bareKey = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 func tomlKey(k string) string {
-	if regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(k) {
+	if bareKey.MatchString(k) {
 		return k
 	}
 	return quote(k)
