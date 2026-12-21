@@ -455,7 +455,7 @@ function renderList() {
   // packages below keep their own order.
   $("#list").innerHTML = `<div class="group gh"><span>${t("Prefix 列表")}</span><button id="new" class="gadd" title="${t("新建 prefix")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>` +
     `<div id="locals">${local.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-n="${esc(p.name)}">
-      <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span><small class="s-${p.state}">●</small></div>`).join("") || `<div class="empty item">${t("还没有 prefix")}</div>`}</div>` +
+      <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span>${p.running ? `<small class="s-run">${t("运行中")}</small>` : `<small class="s-${p.state}">●</small>`}</div>`).join("") || `<div class="empty item">${t("还没有 prefix")}</div>`}</div>` +
     (pkgs.length ? `<div class="group gh"><span>${t("FlatPark 应用")}</span></div>` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
       <span class="withico pname">${pkgIcon(p)}<span>${esc(p.label)}</span></span>${pkgMark(p)}</div>`).join("") : "");
   $("#sys").innerHTML = `<div class="item ${sel === SETTINGS ? "sel" : ""}" id="settingsitem"><span class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>${t("设置")}</span></div>`;
@@ -607,7 +607,7 @@ async function renderMain() {
       <div class="grow"><div class="titlerow"><h1 class="withico">${pkg ? pkgIcon(p) : prefixIcon(p)}${esc(p.label)}</h1>
         <button id="pmenu" class="more" title="${t("更多操作")}">⋯</button></div>
         <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
-          ${pkg && p.package.running ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
+          ${(pkg ? p.package.running : p.running) ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
           <span ${p.runner_target ? `title="${esc(t("始终用这个源最新的版本，现为 {0}", p.runner_target))}"` : ""}>${t("runner：{0}", esc(p.runner || (pkg ? t("应用自带") : "")))}${p.runner_target ? t("（始终最新）") : ""}</span>
           ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("下载到应用自己的 runner 目录，应用下次启动时使用") : t("下载新版本，prefix 下次启动时使用"))}">${t("更新到 {0}", esc(p.runner_update))}</button>` : ""}<span>${t("区域：{0}", p.locale ? esc(localeName(p.locale)) : t("未设置"))}</span>
           ${(p.font_sets || []).length ? `<span>${t("字体：{0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
@@ -1830,14 +1830,24 @@ function runnerField(cur) {
     ${gone ? `<option value="${esc(cur)}" selected>${esc(t("{0} 未找到", cur))}</option>` : ""}</select>`;
 }
 
+// newPrefix asks for a name and the settings dialog's fields.
 async function newPrefix() {
   if (!env.runners.length) { openSettings("runner"); return; }
-  const pr = await call("Prefs");
-  dialog(`<b>${t("新建 prefix")}</b><div class="meta">${t("名称")}</div><input id="n" placeholder="${t("例如 wechat")}">
-    <div class="meta">runner</div><select id="r">${followOptions("")}${env.runners.map((r) => `<option value="${esc(r.name)}" ${r.default ? "selected" : ""}>${runnerLabel(r)}</option>`).join("")}</select>
-    <div class="meta">${t("区域")} · ${LOCALE_NOTE()}</div>${localeField(env.host_locale)}
-    <div class="meta">${t("字体")}</div>${fontField(env.default_font_sets, "", pr.fonts.core)}
-    <div class="meta">${t("组件")} · ${ADDONS_NOTE()}</div>${addonField(false, false)}
+  let pr, ds;
+  try { [pr, ds] = await Promise.all([call("Prefs"), call("DesktopSizes")]); } catch (e) { fail(e); return; }
+  dialog(`<b>${t("新建 prefix")}</b>
+    <div class="form">
+      <label>${t("名称")}</label><input id="n" placeholder="${t("例如 wechat")}">
+      <label>runner</label>${runnerField("")}
+      <label>${t("Windows 版本")}</label><select id="wv"><option value="">${t("默认（Windows 10）")}</option>${WINVER.map(([v, label]) => `<option value="${v}">${label}</option>`).join("")}</select>
+      <label title="${esc(t("程序都开在一个 Wine 桌面窗口里"))}">${t("虚拟桌面")}</label><div class="inline"><input type="checkbox" id="vd">
+        ${sizeField("", ds)}</div>
+      <label>${t("缩放（DPI）")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}">${label}${v ? t("（{0}）", v) : ""}</option>`).join("")}</select>
+      <label title="${esc(LOCALE_NOTE())}">${t("区域")}</label>${localeField(env.host_locale)}
+      <label title="${esc(FONTS_NOTE())}">${t("字体")}</label>${fontField(env.default_font_sets, "", pr.fonts.core)}
+      <label title="${esc(ADDONS_NOTE())}">${t("组件")}</label>${addonField(false, false)}
+      <label title="${esc(t("侧栏和标题里显示的图标；可以用 emoji，也可以用这个 prefix 里某个应用的图标"))}">${t("图标")}</label>${iconField({ icon: "", apps: [] })}
+    </div>
     <div id="e" class="err"></div><div class="row"><button id="c">${t("取消")}</button><button id="k" class="primary">${t("创建")}</button></div>`, (d) => {
     d.querySelector("#c").onclick = () => d.close();
     // The region decides CJK until the boxes are touched.
@@ -1848,12 +1858,20 @@ async function newPrefix() {
       if (!touched && l && !cjk.disabled) cjk.checked = !!l.cjk;
     });
     wireFonts(d);
+    wireSize(d);
     showFontStatus(d);
+    wireIcon(d);
+    d.querySelector("#n").focus();
     d.querySelector("#k").onclick = async () => {
       const n = d.querySelector("#n").value.trim();
       const k = d.querySelector("#k");
+      let st;
+      try { st = { runner: d.querySelector("#rn").value, locale: readLocale(d), font_sets: readFonts(d), core_fonts: readCore(d),
+        windows_version: d.querySelector("#wv").value, virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value,
+        gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked }; }
+      catch (e) { d.querySelector("#e").textContent = e.message || e; return; }
       k.disabled = true; k.textContent = t("创建中…");
-      try { const id = await call("Create", n, d.querySelector("#r").value, readLocale(d), readFonts(d), readCore(d), d.querySelector("#gecko").checked, d.querySelector("#mono").checked); sel = n; d.close(); await load(); if (id) watchTask(n, id); }
+      try { const id = await call("Create", n, st, readIcon(d)); sel = n; d.close(); await load(); if (id) watchTask(n, id); }
       catch (e) { d.querySelector("#e").textContent = e.message || e; k.disabled = false; k.textContent = t("创建"); }
     };
   });
@@ -1885,6 +1903,13 @@ $("#winclose").addEventListener("click", () => Window.Close());
 
 window.addEventListener("focus", () => load(false).catch(() => {}));
 setInterval(() => { if (!document.hidden && sel && sel !== SETTINGS && $("#runs")) showRuns(sel).catch(() => {}); }, 2000);
+// The local prefixes' running marks follow their wineservers: a full load
+// only when one came or went.
+setInterval(async () => {
+  if (document.hidden) return;
+  const up = await call("ServersUp").catch(() => null);
+  if (up && prefixes.some((p) => p.source === "local" && !!p.running !== up.includes(p.name))) load(false).catch(() => {});
+}, 2000);
 load().then(autoUpdateRunners).catch((e) => { $("#main").innerHTML = `<div class="err">${esc(e.message || e)}</div>`; });
 
 // autoUpdateRunners: at start, when turned on, the newest releases of the
