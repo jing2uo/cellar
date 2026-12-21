@@ -121,11 +121,14 @@ type Env struct {
 	// the system's.
 	Lang  string `json:"lang"`
 	Theme string `json:"theme"`
+	// AppView is how prefix pages show their apps: "" cards, list rows.
+	AppView string `json:"app_view"`
 }
 
 func (s *Service) Env() Env {
 	def, _ := runner.Default()
 	infos := runner.Infos()
+	ui := prefs.Load().UI
 	userHome, _ := os.UserHomeDir()
 	if infos == nil {
 		infos = []runner.Info{}
@@ -135,7 +138,7 @@ func (s *Service) Env() Env {
 		Runners: infos, Default: def, Follow: follows(infos),
 		Locales: config.Locales, FontSets: config.FontSets,
 		HostLocale: config.HostLocale(), DefaultFontSets: config.DefaultFontSets(config.HostLocale()),
-		Lang: uiLang, Theme: prefs.Load().UI.Theme,
+		Lang: uiLang, Theme: ui.Theme, AppView: ui.AppView,
 	}
 }
 
@@ -193,9 +196,11 @@ func (s *Service) FontStatus(core string) []fonts.Status { return fonts.Statuses
 func (s *Service) Prefs() prefs.Prefs { return prefs.Load() }
 
 func (s *Service) SavePrefs(p prefs.Prefs) error {
-	// The pages hold the settings from when they rendered; the order is
-	// SetPrefixOrder's, and a drag since must not be undone.
-	p.UI.Order = prefs.Load().UI.Order
+	// The pages hold the settings from when they rendered; the orders are
+	// SetPrefixOrder's and SetAppOrder's, the view SetAppView's, and a
+	// change since must not be undone.
+	cur := prefs.Load().UI
+	p.UI.Order, p.UI.AppOrder, p.UI.AppView = cur.Order, cur.AppOrder, cur.AppView
 	if err := prefs.Save(p); err != nil {
 		return err
 	}
@@ -506,7 +511,8 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	order := prefs.Load().UI.Order
+	ui := prefs.Load().UI
+	order := ui.Order
 	rank := func(n string) int {
 		if i := slices.Index(order, n); i >= 0 {
 			return i
@@ -557,13 +563,48 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 		}
 		rows = append(rows, r)
 	}
-	return append(rows, s.packageRows()...), nil
+	rows = append(rows, s.packageRows()...)
+	for i := range rows {
+		sortApps(rows[i].Apps, ui.AppOrder[rows[i].Name])
+	}
+	return rows, nil
+}
+
+// sortApps puts apps in the dragged order; the rest follow in their own.
+func sortApps(apps []AppRow, order []string) {
+	if len(order) == 0 {
+		return
+	}
+	rank := func(id string) int {
+		if i := slices.Index(order, id); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	slices.SortStableFunc(apps, func(a, b AppRow) int { return rank(a.ID) - rank(b.ID) })
 }
 
 // SetPrefixOrder keeps the sidebar's order after a drag.
 func (s *Service) SetPrefixOrder(names []string) error {
 	p := prefs.Load()
 	p.UI.Order = names
+	return prefs.Save(p)
+}
+
+// SetAppOrder keeps a prefix's apps in their order after a drag.
+func (s *Service) SetAppOrder(name string, ids []string) error {
+	p := prefs.Load()
+	if p.UI.AppOrder == nil {
+		p.UI.AppOrder = map[string][]string{}
+	}
+	p.UI.AppOrder[name] = ids
+	return prefs.Save(p)
+}
+
+// SetAppView picks how prefix pages show their apps: cards or a list.
+func (s *Service) SetAppView(view string) error {
+	p := prefs.Load()
+	p.UI.AppView = view
 	return prefs.Save(p)
 }
 

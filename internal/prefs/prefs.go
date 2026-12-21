@@ -57,7 +57,18 @@ type UI struct {
 	// Order is the sidebar's prefix order, as dragged; prefixes not in it
 	// follow, by name.
 	Order []string `toml:"order,omitempty" json:"order"`
+	// AppOrder is each prefix's apps in their dragged order, by prefix
+	// name; apps not in it follow, in cellar.toml's order.
+	AppOrder map[string][]string `toml:"app_order,omitempty" json:"app_order"`
+	// AppView is how a prefix's page shows its apps: "" cards, list rows.
+	AppView string `toml:"app_view,omitempty" json:"app_view"`
 }
+
+// App views: cards side by side (the default) or a list of rows.
+const (
+	ViewCards = ""
+	ViewList  = "list"
+)
 
 type Fonts struct {
 	Source string `toml:"source" json:"source"`
@@ -87,6 +98,9 @@ func Load() Prefs {
 	if p.UI.Theme != ThemeLight && p.UI.Theme != ThemeDark {
 		p.UI.Theme = ""
 	}
+	if p.UI.AppView != ViewList {
+		p.UI.AppView = ViewCards
+	}
 	return p
 }
 
@@ -110,6 +124,11 @@ func Save(p Prefs) error {
 	case "", ThemeLight, ThemeDark:
 	default:
 		return fmt.Errorf("theme %q (want %s or %s, or empty for the system's)", p.UI.Theme, ThemeLight, ThemeDark)
+	}
+	switch p.UI.AppView {
+	case ViewCards, ViewList:
+	default:
+		return fmt.Errorf("app view %q (want %s, or empty for cards)", p.UI.AppView, ViewList)
 	}
 	b, err := toml.Marshal(p)
 	if err != nil {
