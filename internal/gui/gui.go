@@ -99,11 +99,14 @@ type Service struct {
 }
 
 type Env struct {
-	Version  string        `json:"version"`
-	Home     string        `json:"home"`
-	UserHome string        `json:"user_home"` // the GUI shows paths under it as ~
-	Packaged bool          `json:"packaged"`
-	Flatpak  bool          `json:"flatpak"`
+	Version  string `json:"version"`
+	Home     string `json:"home"`
+	UserHome string `json:"user_home"` // the GUI shows paths under it as ~
+	Packaged bool   `json:"packaged"`
+	Flatpak  bool   `json:"flatpak"`
+	// PkgStart: a package's apps can be started from here, through
+	// flatpak run on the host (packages.CanStart).
+	PkgStart bool          `json:"pkg_start"`
 	Runners  []runner.Info `json:"runners"`
 	Default  string        `json:"default_runner"`
 	// Follow are the sources a prefix may follow: those with a release
@@ -134,7 +137,7 @@ func (s *Service) Env() Env {
 		infos = []runner.Info{}
 	}
 	return Env{
-		Version: s.version, Home: store.Home(), UserHome: userHome, Packaged: store.Packaged(), Flatpak: runner.InFlatpak(),
+		Version: s.version, Home: store.Home(), UserHome: userHome, Packaged: store.Packaged(), Flatpak: runner.InFlatpak(), PkgStart: packages.CanStart(),
 		Runners: infos, Default: def, Follow: follows(infos),
 		Locales: config.Locales, FontSets: config.FontSets,
 		HostLocale: config.HostLocale(), DefaultFontSets: config.DefaultFontSets(config.HostLocale()),
@@ -804,10 +807,14 @@ func (s *Service) Launch(name, app, exe string) error {
 		if err != nil {
 			return err
 		}
-		// A package's apps start from its launcher, in its sandbox; other
-		// programs (Wine's tools) from here.
+		// A package's apps run in its sandbox: through flatpak run on the
+		// host when that is allowed, else from its launcher. Other programs
+		// (Wine's tools) run from here.
 		if exe == "" {
-			return errPkgLaunch()
+			if !packages.CanStart() {
+				return errPkgLaunch()
+			}
+			return pkgErr(pk.Start(app))
 		}
 		return pkgErr(pk.Launch(exe))
 	}
