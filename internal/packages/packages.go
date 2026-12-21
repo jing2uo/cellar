@@ -12,9 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/jing2uo/cellar/locales"
 )
 
 // Roots are where flatpak installs apps, the user's and the system's, and
@@ -71,7 +74,8 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$`)
 // Find lists the wine packages: installed ones (the user's installation
 // first for an id in both, as flatpak run picks it), then what is left of
 // uninstalled ones. lang (zh or en) picks the names. It runs no package's
-// cellar, so finding one never creates its data directory.
+// cellar, so finding one never creates its data directory. lang is the UI
+// language's code (en, zh, pt-BR, …).
 func Find(r Roots, lang string) []Package {
 	seen := map[string]bool{}
 	var out []Package
@@ -146,8 +150,9 @@ func installed(r Roots, root, kind, id, lang string) (Package, bool) {
 	return p, true
 }
 
-// desktopName is the Name of a .desktop file's [Desktop Entry]; for zh,
-// Name[zh_CN], else Name[zh], before the plain one.
+// desktopName is the Name of a .desktop file's [Desktop Entry] for the UI
+// language: Name[<ll>_<CC>] first, then Name[<ll>], then the plain one.
+// zh still tries Name[zh_CN] before Name[zh].
 func desktopName(path, lang string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -169,10 +174,25 @@ func desktopName(path, lang string) string {
 			}
 		}
 	}
-	keys := []string{"Name"}
-	if lang == "zh" {
-		keys = []string{"Name[zh_CN]", "Name[zh]", "Name"}
+	var keys []string
+	add := func(k string) {
+		if !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
 	}
+	n := locales.Normalize(lang)
+	switch {
+	case n == "zh":
+		add("Name[zh_CN]")
+		add("Name[zh]")
+	case n != "" && n != "c":
+		parts := strings.SplitN(n, "-", 2)
+		if len(parts) == 2 {
+			add("Name[" + parts[0] + "_" + parts[1] + "]")
+		}
+		add("Name[" + parts[0] + "]")
+	}
+	add("Name")
 	for _, k := range keys {
 		if names[k] != "" {
 			return names[k]

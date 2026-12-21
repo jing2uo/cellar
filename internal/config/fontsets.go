@@ -47,11 +47,11 @@ type Pack struct {
 }
 
 var Packs = []Pack{
-	{"liberation", "英文", "Liberation Sans、Serif、Mono：Arial、Times New Roman、Courier New 的替代"},
-	{"mscore", "微软核心字体", "Arial、Times New Roman、Courier New、Verdana 等原版英文字体（微软 Core fonts for the Web）"},
-	{"cjk", "CJK", "Noto Sans CJK：简体、繁体、日文、韩文都在这一个文件里"},
-	{"cjk-serif", "CJK 衬线", "Noto Serif CJK：给要用仿宋、楷体等衬线字体的程序"},
-	{"scripts", "全语种", "150 种文字的 Noto Sans，补齐泰文、阿拉伯文、印度文字等（字体选“全部”时用）"},
+	{"liberation", "English", "Liberation Sans, Serif and Mono: stand-ins for Arial, Times New Roman and Courier New"},
+	{"mscore", "Microsoft core fonts", "The original Arial, Times New Roman, Courier New, Verdana and more (Microsoft's Core fonts for the Web)"},
+	{"cjk", "CJK", "Noto Sans CJK: Simplified and Traditional Chinese, Japanese and Korean in one file"},
+	{"cjk-serif", "CJK serif", "Noto Serif CJK: for programs that ask for serif fonts such as FangSong or KaiTi"},
+	{"scripts", "All scripts", "Noto Sans for 150 scripts: Thai, Arabic, Indic and more (used by All)"},
 }
 
 // PackByID returns the pack, or nil.
@@ -122,8 +122,8 @@ type scriptFace struct {
 //go:generate go run ./genscripts
 
 var FontSets = []FontSet{
-	{ID: "core", Name: "英文", Primary: "sans",
-		Note: "Arial、Times New Roman、Courier New 用 设置 → 字体 里选的英文核心字体",
+	{ID: "core", Name: "English", Primary: "sans",
+		Note: "Arial, Times New Roman and Courier New: the English core fonts chosen in Settings → Fonts",
 		Roles: map[string]Face{
 			"sans":  liberationFace("Sans", 410712),
 			"serif": liberationFace("Serif", 393576),
@@ -132,7 +132,7 @@ var FontSets = []FontSet{
 		Subst: map[string]string{"Arial": "sans", "Times New Roman": "serif", "Courier New": "mono"},
 	},
 	{ID: "cjk", Name: "CJK", Primary: "SC",
-		Note: "宋体、细明体、MS Gothic、Gulim 等换成对应地区的 Noto Sans CJK",
+		Note: "SimSun, MingLiU, MS Gothic, Gulim and the like become Noto Sans CJK for their region",
 		Roles: func() map[string]Face {
 			m := map[string]Face{}
 			for _, r := range cjkRegions {
@@ -160,8 +160,8 @@ var FontSets = []FontSet{
 			"Batang": "serif-KR|KR", "BatangChe": "serif-KR|KR", "Gungsuh": "serif-KR|KR", "GungsuhChe": "serif-KR|KR",
 			"바탕": "serif-KR|KR", "바탕체": "serif-KR|KR",
 		}},
-	{ID: "all", Name: "全部", Includes: []string{"core", "cjk"},
-		Note: "英文和 CJK，再加 150 种文字的 Noto Sans"},
+	{ID: "all", Name: "All", Includes: []string{"core", "cjk"},
+		Note: "English and CJK, plus Noto Sans for 150 scripts"},
 }
 
 // EffectiveFontSets expands all into the sets it includes; scripts tells
@@ -188,7 +188,7 @@ func EffectiveFontSets(sets []string) (out []string, scripts bool) {
 // scripts is the hidden set behind the fallback chain: one role per Noto
 // Sans script family, its name.
 var scripts = func() FontSet {
-	fs := FontSet{ID: "scripts", Name: "全语种", Roles: map[string]Face{}}
+	fs := FontSet{ID: "scripts", Name: "All scripts", Roles: map[string]Face{}}
 	for _, f := range scriptFaces {
 		fs.Roles[f.dir] = Face{Host: []string{f.family}, Family: f.family, File: f.dir + "-Regular.ttf",
 			URL: scriptsRepo + f.dir + "/hinted/ttf/" + f.dir + "-Regular.ttf", Size: f.size, Pack: "scripts"}
@@ -203,7 +203,7 @@ var scripts = func() FontSet {
 // passed on unmodified; winetricks' corefonts takes them from the same
 // mirror.
 var mscore = func() FontSet {
-	fs := FontSet{ID: "mscore", Name: "微软核心字体", Roles: map[string]Face{}}
+	fs := FontSet{ID: "mscore", Name: "Microsoft core fonts", Roles: map[string]Face{}}
 	const mirror = "https://github.com/pushcx/corefonts/raw/master/"
 	cabs := []struct {
 		exe, sum string

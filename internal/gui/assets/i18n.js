@@ -1,395 +1,77 @@
-// The GUI's text is written in Chinese; t() looks a string up in EN when
-// the GUI speaks English, falling back to the Chinese. {0}, {1}, ... in the
-// text are filled from the arguments, so a sentence stays one key:
-//   t("已删除 {0}", name)
-// Text from the backend (runner notes, font set names) goes through t()
-// too: it is fixed text, so it has its entry here like the page's own.
-// One Chinese word with two meanings gets a "#context" suffix in its key,
-// e.g. t("应用#apply") next to t("应用") (apps); Chinese shows it without.
+// The page's source language is English: t("…") takes an English text and
+// returns it in the current language. {0}, {1}… are filled from the
+// arguments, so a sentence stays one key. Backend data that is fixed text
+// (a tweak's name and note, a font set's name, the common dependency notes)
+// is English too and goes through t() here like the page's own.
+//
+// One language is one file under locales/: a default export
+// { "English": "translation", … } and an `export const meta = { name: "…" }`
+// (the language's own name; optionally listSeparator, sentenceSpace).
+// To add a language, copy locales/zh.js to locales/<code>.js and translate
+// it: nothing else needs changing (Go reads the list from these files; see
+// TRANSLATING.md). "en" is the source and has no file.
 
-let lang = "zh";
+let lang = "en";
+let table = null;
+let meta = {};
+const loaded = new Map(); // code → { table, meta }
+const warned = new Set();
 
-export function setLang(l) {
-  lang = l === "en" ? "en" : "zh";
-  document.documentElement.lang = lang === "en" ? "en" : "zh-CN";
+const validCode = (c) => /^[A-Za-z0-9_-]+$/.test(c);
+
+async function load(code) {
+  if (!code || code === "en") return { table: null, meta: {} };
+  if (loaded.has(code)) return loaded.get(code);
+  const mod = await import(`./locales/${code}.js`);
+  const entry = { table: mod.default || null, meta: mod.meta || {} };
+  loaded.set(code, entry);
+  return entry;
+}
+
+// setLang loads a language (en needs no file). A code whose file cannot be
+// loaded falls back to en.
+export async function setLang(l) {
+  let code = l || "en";
+  let entry;
+  try {
+    if (!validCode(code)) throw new Error("invalid language code");
+    entry = await load(code);
+  } catch (e) {
+    console.warn(`i18n: cannot load locale ${JSON.stringify(code)}:`, e.message || e);
+    code = "en";
+    entry = await load("en");
+  }
+  lang = code;
+  table = entry.table;
+  meta = entry.meta || {};
+  document.documentElement.lang = code === "zh" ? "zh-CN" : code;
 }
 
 export const getLang = () => lang;
+// localeTag is the BCP 47 tag for Intl (dates): zh → zh-CN, else the code.
+export const localeTag = () => (lang === "zh" ? "zh-CN" : lang);
+// listSeparator joins list items (", " by default; "、" in Chinese, set in
+// the locale's meta).
+export const listSeparator = () => meta.listSeparator ?? ", ";
+// sentenceSpace goes before a following sentence when a locale does not
+// separate sentences with a space (Chinese: "" set in meta).
+export const sentenceSpace = () => meta.sentenceSpace ?? " ";
 
-// LANG_NAMES are the languages on offer, each named in itself.
-export const LANG_NAMES = { zh: "简体中文", en: "English" };
+const fill = (s, args) => (args.length ? s.replace(/\{(\d+)\}/g, (m, i) => (i < args.length ? String(args[i]) : m)) : s);
 
-export function t(s, ...args) {
-  let out = s.replace(/#[a-z]+$/, "");
-  if (lang === "en") {
-    if (Object.hasOwn(EN, s)) out = EN[s];
-    else if (/[\u3400-\u9fff]/.test(s)) console.warn("i18n: no English for", JSON.stringify(s));
-  }
-  return args.length ? out.replace(/\{(\d+)\}/g, (m, i) => (i < args.length ? String(args[i]) : m)) : out;
+// warnOnce names a missing translation once per string and language.
+function warnOnce(what, s) {
+  const key = lang + "\u0000" + s;
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(`i18n: no ${lang} ${what} for`, JSON.stringify(s));
 }
 
-// EN maps each Chinese text to its English. Keep the keys exactly as they
-// appear in t() calls (and in the backend's data).
-export const EN = {
-  "设置": "Settings",
-  "通用": "General",
-  "字体": "Fonts",
-  "外观与语言": "Appearance and language",
-  "语言": "Language",
-  "主题": "Theme",
-  "跟随系统": "Follow the system",
-  "浅色": "Light",
-  "深色": "Dark",
-  "已保存": "Saved",
-  "已就绪": "Ready",
-  "配置已改": "Configuration changed",
-  "待应用": "Pending",
-  "错误": "Error",
-  "取消": "Cancel",
-  "确定": "OK",
-  "Prefix 列表": "Prefixes",
-  "还没有 prefix": "No prefixes yet",
-  "新建 prefix": "New prefix",
-  "从其他 Cellar 导入": "Import from another Cellar",
-  "从 Bottles 导入": "Import from Bottles",
-  "（{0}）": "({0})",
-  "没有找到 Wine": "Wine not found",
-  "可以从 Flathub 安装 Wine：flatpak install flathub org.winehq.Wine//stable-26.08，或在这里下载一个。": "Install Wine from Flathub: flatpak install flathub org.winehq.Wine//stable-26.08, or download one here.",
-  "下载推荐的 Wine": "Download recommended Wine",
-  "下载中…": "Downloading…",
-  "；": "; ",
-  "runner：{0}": "runner: {0}",
-  "区域：{0}": "Locale: {0}",
-  "未设置": "Not set",
-  "、": ", ",
-  "字体：{0}": "Fonts: {0}",
-  "更多操作": "More actions",
-  "打开数据目录": "Open data folder",
-  "应用": "Apps",
-  "运行程序": "Run program",
-  "添加应用": "Add app",
-  "启动参数": "Arguments",
-  "添加快捷方式": "Add shortcut",
-  "{0} 的启动参数": "Arguments for {0}",
-  "按 Windows 命令行写，带空格的参数用双引号括起来；留空则不带参数。": "Written as a Windows command line: quote an argument that has spaces. Leave empty for none.",
-  "已保存启动参数": "Arguments saved",
-  "已清除启动参数": "Arguments cleared",
-  "启动": "Launch",
-  "移除快捷方式": "Remove shortcut",
-  "还没有应用。先运行安装程序，再添加应用。": "No apps yet. Run the installer, then add the app.",
-  "运行记录": "Run history",
-  "清除": "Clear",
-  "读取中…": "Loading…",
-  "改名": "Rename",
-  "应用名称（菜单里显示的名字）": "App name (shown in menus)",
-  "删除": "Delete",
-  "删除应用 {0}？程序文件会保留。": "Delete app {0}? Its program files are kept.",
-  "高级配置": "Advanced settings",
-  "{0} 高级配置": "{0} advanced settings",
-  "开关": "Switches",
-  "自定义（见 cellar.toml）": "Custom (see cellar.toml)",
-  "cellar.toml 有错，改好才能用开关：{0}": "cellar.toml has an error; fix it to use the switches: {0}",
-  "cellar.toml 没有修改": "cellar.toml is unchanged",
-  "对 cellar.toml 的修改": "Changes to cellar.toml",
-  "软件渲染界面": "Software-rendered UI",
-  "WPF 和 WebView2 的界面改用 CPU 绘制：界面黑屏、白屏、闪烁时打开。只影响这两种界面，动画会更耗 CPU": "Draw WPF and WebView2 interfaces on the CPU: turn on when the window is black, white or flickers. Only these two kinds of interface are affected; animation costs more CPU",
-  "Direct3D 后端": "Direct3D backend",
-  "Wine 自带的 Direct3D（wined3d）用什么绘制：画面错乱时试 Vulkan，只画 2D 的程序出问题时可以关掉 3D。装了 DXVK 的 D3D 9–11 不走这里": "What Wine's own Direct3D (wined3d) draws with: try Vulkan when the picture is garbled, or turn 3D off when a program that draws only 2D has trouble. With DXVK installed, D3D 9–11 does not go through it",
-  "默认（OpenGL）": "Default (OpenGL)",
-  "关闭 3D": "3D off",
-  "关": "Off",
-  "开": "On",
-  "焦点修复": "Focus fix",
-  "窗口点了没反应、焦点乱跳时打开：Wine 不再响应窗口管理器的 WM_TAKE_FOCUS": "Turn on when clicking a window does nothing or focus jumps around: Wine stops answering the window manager's WM_TAKE_FOCUS",
-  "不弹崩溃对话框": "No crash dialog",
-  "程序崩溃时 Wine 不弹出“程序错误”对话框；崩溃信息照样写进运行记录的日志": "Wine shows no \"Program Error\" dialog when a program crashes; the crash details still go into the run's log",
-  "依赖": "Dependencies",
-  "Wine 设置": "Wine settings",
-  "控制面板": "Control panel",
-  "注册表": "Registry editor",
-  "文件管理器": "File manager",
-  "命令行": "Command prompt",
-  "任务管理器": "Task manager",
-  "内置程序": "Built-in programs",
-  "结束所有进程": "End all processes",
-  "进程管理": "Processes",
-  "卡片": "Cards",
-  "列表": "List",
-  "默认英文核心字体": "Default English core fonts",
-  "prefix 没单独设置时用这个，可在 prefix 设置里改": "used by prefixes that do not choose; each can in its settings",
-  "跟随全局（{0}）": "Default ({0})",
-  "微软": "Microsoft",
-  "{0}（{1}）": "{0} ({1})",
-  "Arial、Times New Roman、Verdana 等原版，WPF 程序需要真 Arial": "The original Arial, Times New Roman, Verdana and more; WPF programs need a real Arial",
-  "补充字体": "More fonts",
-  "微软雅黑 / 宋体": "Microsoft YaHei / SimSun",
-  "{0} 未找到": "{0} not found",
-  "用字体目录里的原版字体": "The originals in the font folder are used",
-  "没找到的用 Noto Sans CJK 代替，个别严格检查字体的程序可能显示异常": "Noto Sans CJK stands in for the missing ones; a few programs that check the font may render wrongly",
-  "目录里的其他字体：{0}": "Other fonts in the folder: {0}",
-  "放进去的字体会用到所有 prefix；下载失败时也可以手动放进去": "Fonts put here go to every prefix; files that fail to download can be put here by hand",
-  "Liberation（开源替代）": "Liberation (open replacements)",
-  "开源，字宽与 Arial、Times New Roman、Courier New 相同，按名字替换它们": "Open source, metric-compatible with Arial, Times New Roman and Courier New, used in their place",
-  "微软核心字体": "Microsoft core fonts",
-  "Arial、Times New Roman、Courier New、Verdana 等原版英文字体（微软 Core fonts for the Web）": "The original Arial, Times New Roman, Courier New, Verdana and more (Microsoft's Core fonts for the Web)",
-  "检查": "Check",
-  "微软雅黑": "Microsoft YaHei",
-  "宋体": "SimSun",
-  "已保存，程序下次启动时生效": "Saved; takes effect at the next program launch",
-  "已检查字体目录": "Font folder checked",
-  "（屏幕大小）": " (screen size)",
-  "自定义": "Custom",
-  "虚拟桌面大小要写成 宽x高，比如 1600x1000": "Write the virtual desktop size as WIDTHxHEIGHT, for example 1600x1000",
-  "{0}：进程管理": "{0}: processes",
-  "禁止运行会把程序名写进 DLL 覆盖并设为禁用，Wine 不会再启动它。": "Blocking writes the program's name into the DLL overrides as disabled, and Wine will not start it again.",
-  "显示 Wine 系统进程": "Show Wine system processes",
-  "结束进程": "End process",
-  "禁止运行": "Block",
-  "已选 {0} 个": "{0} selected",
-  "Wine 系统进程": "Wine system process",
-  "没有正在运行的程序": "No programs running",
-  "已禁止运行：": "Blocked: ",
-  "允许运行": "Allow to run",
-  "已允许 {0} 运行": "{0} may run again",
-  "结束 Wine 系统进程可能让这个 prefix 里的程序全部退出。继续？": "Ending a Wine system process may close every program in this prefix. Continue?",
-  "禁止 {0} 运行？正在运行的会被结束，以后也不会再启动。可以在这里恢复。": "Block {0}? Running copies are ended and it will not start again. You can undo this here.",
-  "已禁止 {0}": "Blocked {0}",
-  "这些更改要在程序都结束后才能应用。结束 {0} 并应用？": "These changes can be applied only once the programs end. End {0} and apply?",
-  "这些更改要在 Wine 后台进程结束后才能应用。结束并应用？": "These changes can be applied only once Wine's background processes end. End them and apply?",
-  "prefix 新名称（字母、数字、. _ -）": "New prefix name (letters, digits, . _ -)",
-  "已改名为 {0}": "Renamed to {0}",
-  "数据目录 {0} 移到 {1}": "Its data directory {0} moves to {1}",
-  "重建 {0} 个应用的菜单启动器：{1}": "The menu launchers of {0} apps are rewritten: {1}",
-  "没有菜单启动器要重建": "No menu launchers to rewrite",
-  "运行记录随目录一起移动；Wine prefix 内部不需要改动": "Run logs move with it; nothing inside the Wine prefix changes",
-  "调用 {0} 的命令和脚本要换成新名字": "Commands and scripts that call {0} need the new name",
-  "把 prefix {0} 改名为 {1}？": "Rename prefix {0} to {1}?",
-  "删除 prefix": "Delete prefix",
-  "删除 prefix {0}？里面的程序和数据会一并删除，无法恢复。": "Delete prefix {0}? Its programs and data go with it. This cannot be undone.",
-  "已删除 {0}": "Deleted {0}",
-  "失败：{0}": "Failed: {0}",
-  "完成：{0}": "Done: {0}",
-  "传统 32 位": "Legacy 32-bit",
-  "从 Bottles 复制导入，不影响原数据。": "Copies from Bottles; the original data is untouched.",
-  "复制另一个 Cellar（系统安装版或 Flatpak 版）的 prefix，不影响原数据。先关掉其中运行的程序。": "Copies prefixes of another Cellar (the system-installed or the Flatpak one); the original data is untouched. Close the programs running in them first.",
-  "没找到其他 Cellar 的 prefix。可以点“选择目录”，选 prefixes 目录或单个 prefix。": "No other Cellar prefixes found. Use Choose directory to pick a prefixes directory or a single prefix.",
-  "选择目录": "Choose directory",
-  "已导入为 {0}": "Imported as {0}",
-  "没有登记的程序": "No registered programs",
-  "查看": "View",
-  "导入": "Import",
-  "没找到 Bottles 数据。可以点“选择目录”，选 bottles 目录或单个 bottle。": "No Bottles data found. Use Choose directory to pick the bottles directory or a single bottle.",
-  "导入中…": "Importing…",
-  "已导入 {0}，有几点要看一下": "Imported {0}; there are a few things to review",
-  "知道了": "Got it",
-  "已导入 {0}": "Imported {0}",
-  "优先使用本机已安装": "Prefer installed fonts",
-  "需要本机装有对应的 Noto 或 Liberation 字体，缺的再用字体库。": "Needs the matching Noto or Liberation fonts installed on this machine; the font library fills in what is missing.",
-  "仅使用 Cellar 字体库": "Cellar font library only",
-  "不用本机字体，每台机器效果一致。": "Ignores this machine's fonts, so it looks the same everywhere.",
-  "对所有 prefix 生效。": "Applies to all prefixes.",
-  "字体来源": "Font source",
-  "已下载": "Downloaded",
-  "本机已有": "Available on host",
-  "已下载 {0}/{1}": "Downloaded {0}/{1}",
-  "本机已有 {0}/{1}": "Available on host {0}/{1}",
-  "未下载": "Not downloaded",
-  "约 {0}": "About {0}",
-  "下载缺的 {0} 个": "Download {0} missing",
-  "打开字体目录": "Open font directory",
-  "从字体库删除？已用上它的 prefix 在重新应用配置前不受影响。": "Remove it from the font library? Prefixes using it are unaffected until their configuration is applied again.",
-  "开始…": "Starting…",
-  "下载失败": "Download failed",
-  "已有": "Installed",
-  "默认": "Default",
-  "默认（{0}）": "Default ({0})",
-  "换了 Wine 版本，保存时会用它更新 prefix；换回更旧的版本可能出问题。": "On a switch to another Wine version, saving updates the prefix with it; going back to an older one may break it.",
-  "系统": "System",
-  "可下载": "Available for download",
-  "正在查询 GitHub…": "Querying GitHub…",
-  "自己添加": "Add manually",
-  "推荐": "Recommended",
-  "当前环境缺 32 位支持，装上也跑不起来": "This environment lacks 32-bit support; it would not run even if installed",
-  "已安装": "Installed",
-  "下载": "Download",
-  "删除 runner {0}？之后可以重新下载。": "Delete runner {0}? You can download it again later.",
-  "版本": "Version",
-  "安装方式": "Installation",
-  "宿主安装": "Host installation",
-  "数据目录": "Data directory",
-  "打开": "Open",
-  "默认 runner": "Default runner",
-  "{0}（{1}）": "{0} ({1})",
-  "没有": "None",
-  "Flatpak 运行时": "Flatpak runtime",
-  "内核": "Kernel",
-  "桌面": "Desktop",
-  "关于": "About",
-  "复制": "Copy",
-  "未知": "Unknown",
-  "已复制": "Copied",
-  "配置有 {0} 项更改未生效": "{0} configuration changes pending",
-  "{0}：未生效的更改": "{0}: pending changes",
-  "这些更改来自 Cellar 或 Wine 的更新，只能应用。": "These changes come from a Cellar or Wine update and can only be applied.",
-  "撤销修改": "Undo changes",
-  "关闭": "Close",
-  "撤销修改？cellar.toml 会恢复到上次应用时的内容。": "Undo changes? cellar.toml goes back to what was last applied.",
-  "已撤销": "Changes undone",
-  "退出码 {0}": "Exit code {0}",
-  "暂无运行记录": "No runs yet",
-  "已启动": "Started",
-  "编辑 {0}/cellar.toml": "Edit {0}/cellar.toml",
-  "保存并应用": "Save and apply",
-  "Wine 没有输出，程序正常时通常如此。": "Wine wrote nothing, which is normal when a program works.",
-  "运行 {0}": "Run {0}",
-  "记事本": "Notepad",
-  "写字板": "WordPad",
-  "IE 浏览器": "Internet Explorer",
-  "系统信息": "System information",
-  "OLE/COM 查看器": "OLE/COM viewer",
-  "扫雷": "Minesweeper",
-  "时钟": "Clock",
-  "在 {0} 里运行": "Run in {0}",
-  "或者输入 Windows 路径、宿主路径或内置程序名": "Or enter a Windows path, host path, or built-in program name",
-  "例如 C:\\Program Files\\App\\app.exe 或 regedit": "e.g. C:\\Program Files\\App\\app.exe or regedit",
-  "运行": "Run",
-  "浏览 C 盘": "Browse drive C",
-  "输入代码或名称过滤，如 sv、svenska": "Filter by code or name, such as sv or svenska",
-  "（系统）": "(system)",
-  "（本机）": "(host)",
-  "（Cellar 自带）": "(included with Cellar)",
-  "（已下载）": "(downloaded)",
-  "{0} 种文字里 {1} 种有字体": "{1} of {0} scripts have a font",
-  "没有匹配的区域": "No matching locales",
-  "Windows 界面语言和编码，老软件乱码时改它": "Windows UI language and code page; change it if old software shows garbled text",
-  "界面缺的字用 Noto 字体补齐，在 设置 → 字体 里管理": "Missing characters are filled in with Noto fonts, managed in Settings → Fonts",
-  "组件": "Components",
-  "图标": "Icon",
-  "侧栏和标题里显示的图标；可以用 emoji，也可以用这个 prefix 里某个应用的图标": "The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps",
-  "其他": "Other",
-  "输入或粘贴一个 emoji": "Type or paste an emoji",
-  "内置浏览器（IE、网页控件）": "Built-in browser (IE, web controls)",
-  ".NET 程序": ".NET programs",
-  "Wine 的组件，需要的程序才开；没装时 Wine 会提示下载": "Wine components, on only for programs that need them; Wine offers the download when they are missing",
-  "自动（跟随系统 Xft.dpi）": "Automatic (follow system Xft.dpi)",
-  "Windows 版本": "Windows version",
-  "默认（Windows 10）": "Default (Windows 10)",
-  "虚拟桌面": "Virtual desktop",
-  "程序都开在一个 Wine 桌面窗口里": "Open all programs in one Wine desktop window",
-  "缩放（DPI）": "Scaling (DPI)",
-  "用 winetricks 安装，已装的会跳过，装上后无法卸载。说明见 {0}。": "Installed with winetricks; installed ones are skipped and cannot be uninstalled. See {0}.",
-  "搜索 verb 或说明": "Search verbs or descriptions",
-  "读取 winetricks 列表…": "Reading the winetricks list…",
-  "列表里没有的 verb，空格分隔": "Verbs not in the list, separated by spaces",
-  "已选": "Selected",
-  "常用": "Common",
-  "DLL 与运行库": "DLLs and runtimes",
-  "（慢）": "(slow)",
-  "已选 {0} 个": "{0} selected",
-  "没有匹配的 verb": "No matching verbs",
-  "这个 prefix 有任务在跑，请稍后再试。": "This prefix has a task running; try again shortly.",
-  "程序已启动": "Program started",
-  "安装完成后，点“添加应用”选择主程序。": "After installing, use Add app to pick the main program.",
-  "从开始菜单和 C 盘找到的程序": "Programs found in the Start Menu and on drive C",
-  "扫描中…": "Scanning…",
-  "开始菜单": "Start Menu",
-  "扫描": "Found by scan",
-  "添加": "Add",
-  "没找到程序。用“浏览 C 盘”手动选。": "No programs found. Use Browse drive C to pick one by hand.",
-  "名称": "Name",
-  "例如 wechat": "For example, wechat",
-  "⚠ 缺 32 位支持": "⚠ 32-bit support missing",
-  "创建中…": "Creating…",
-  "创建": "Create",
-  "{0} 的依赖": "Dependencies of {0}",
-  "{0} 设置": "{0} settings",
-  "自己下载解压后放进 runner 目录即可，目录里需要有 bin/wine 或 files/bin/wine。": "Unpack a build into the runner directory; it needs bin/wine or files/bin/wine inside.",
-  "区域": "Locale",
-  "打开 runner 目录": "Open runner directory",
-  "新建一个 prefix 开始": "Create a prefix to get started",
-  "查找字体…": "Looking for fonts…",
-  "没有安装 Wine。可以装发行版的包，或在这里下载一个。": "Wine is not installed. Install your distribution's package, or download one here.",
-  "还没有": "None yet",
-  "（当前）": " (current)",
-  "150 种文字的 Noto Sans，补齐泰文、阿拉伯文、印度文字等（字体选“全部”时用）": "Noto Sans for 150 scripts: Thai, Arabic, Indic and more (used by All)",
-  "Arial、Times New Roman、Courier New 用 设置 → 字体 里选的英文核心字体": "Arial, Times New Roman and Courier New: the English core fonts chosen in Settings → Fonts",
-  "CJK 衬线": "CJK serif",
-  "Noto Sans CJK：简体、繁体、日文、韩文都在这一个文件里": "Noto Sans CJK: Simplified and Traditional Chinese, Japanese and Korean in one file",
-  "Noto Serif CJK：给要用仿宋、楷体等衬线字体的程序": "Noto Serif CJK: for programs that ask for serif fonts such as FangSong or KaiTi",
-  "Valve Proton 的 Wine，不含 DXVK": "Valve's Proton Wine, without DXVK",
-  "推荐：上游原版 Wine，无需 32 位系统库": "Recommended: upstream Wine, no 32-bit system libraries needed",
-  "全语种": "All scripts",
-  "全部": "All",
-  "宋体、细明体、MS Gothic、Gulim 等换成对应地区的 Noto Sans CJK": "SimSun, MingLiU, MS Gothic, Gulim and the like become Noto Sans CJK for their region",
-  "英文": "English",
-  "英文和 CJK，再加 150 种文字的 Noto Sans": "English and CJK, plus Noto Sans for 150 scripts",
-  "应用#apply": "Apply",
-  "没有找到推荐的版本：{0}": "No recommended release found: {0}",
-  "{0} 在用，先给它们换一个 runner": "In use by {0}; switch them to another runner first",
-  "{0} 种文字里 {1} 种有字体，其余可在 设置 → 字体 下载": "{1} of {0} scripts have a font; download the rest in Settings → Fonts",
-  "导入（{0}）": "Import ({0})",
-  "Liberation Sans、Serif、Mono：Arial、Times New Roman、Courier New 的替代": "Liberation Sans, Serif and Mono: stand-ins for Arial, Times New Roman and Courier New",
-  "设置 → 字体": "Settings → Fonts",
-  "没有可用字体，去 {0} 下载": "No usable font; download it in {0}",
-  "{0}：{1}": "{0}: {1}",
-  "FlatPark 应用": "FlatPark apps",
-  "FlatPark 应用用自己的 Wine，不能在这里换。": "A FlatPark app runs with its own Wine; it cannot be changed here.",
-  "{0} 正在运行": "{0} is running",
-  "{0} 项更改等应用下次启动时生效": "{0} changes take effect the next time the app starts",
-  "从应用菜单启动": "Start from the app menu",
-  "先从应用菜单启动一次，之后才能在这里管理它。": "Start it once from the app menu; after that it can be managed here.",
-  "先关闭这个应用，再运行安装程序。": "Close the app first, then run the installer.",
-  "删除 {0} 留下的数据？{1} 会被删除，无法恢复。": "Delete the data {0} left behind? {1} will be deleted, and cannot be recovered.",
-  "删除数据": "Delete data",
-  "另有 {0} 项等应用下次启动时生效": "{0} more take effect the next time the app starts",
-  "它在应用自己的沙箱里运行，有自己的权限": "It runs in the app's own sandbox, with its own permissions",
-  "它留下的数据还在：{0}": "Its data is still here: {0}",
-  "已卸载": "Uninstalled",
-  "应用下次启动时": "on the app's next start",
-  "应用已卸载": "The app is uninstalled",
-  "应用自带": "the app's own",
-  "打开目录": "Open directory",
-  "无法读取这个应用": "Cannot read this app",
-  "未启动": "Not started",
-  "没有可用字体：{0}": "No usable font: {0}",
-  "没有可用字体": "No usable font",
-  "下载到这个应用的字体库": "download it into this app's font library",
-  "用户安装": "Installed for the user",
-  "界面缺的字用 Noto 字体补齐，用这个应用自己的字体库": "Characters the UI lacks come from Noto fonts, in this app's own font library",
-  "系统安装": "Installed system-wide",
-  "运行中": "Running",
-  "还没启动过": "Not started yet",
-  "32 位程序以 WoW64 模式运行，不需要 32 位系统库": "Runs 32-bit programs in WoW64 mode, without 32-bit system libraries",
-  "上游未提供校验": "no checksum published upstream",
-  "下载 {0}%": "Downloading {0}%",
-  "下载中 {0}%": "Downloading {0}%",
-  "仅 64 位": "64-bit only",
-  "双模式": "Dual mode",
-  "只能运行 64 位程序": "Runs 64-bit programs only",
-  "已取消下载": "Download canceled",
-  "有 32 位系统库时用它们，没有时以 WoW64 模式运行": "Uses 32-bit system libraries when present, WoW64 mode otherwise",
-  "有更新": "Update",
-  "游戏（Proton 系）": "Gaming (Proton family)",
-  "通用 Wine": "General Wine",
-  "需要 32 位系统库才能跑 32 位程序": "Needs 32-bit system libraries to run 32-bit programs",
-  "Bottles 的默认 runner：Wine 加 Proton 与 TkG 补丁": "Bottles' default runner: Wine with Proton and TkG patches",
-  "CachyOS 的 Proton，游戏补丁较新，CPU 支持时用 x86-64-v3 版": "CachyOS's Proton with recent gaming patches; the x86-64-v3 build when the CPU supports it",
-  "Proton 加游戏补丁和媒体编解码，作为普通 Wine 使用，不需要 Steam": "Proton with gaming patches and media codecs, used as a plain Wine, no Steam needed",
-  "Staging 再加 TkG 的性能与游戏补丁": "Staging plus TkG's performance and gaming patches",
-  "Wine 加 Staging 补丁集，兼容性修补更多": "Wine with the Staging patch set, more compatibility fixes",
-  "prefix 的 runner 写源名（如 soda）时跟随最新版本；打开后每次启动 Cellar 自动下载新版本，旧版本保留一个": "A prefix whose runner names a source (such as soda) follows its newest release; on, Cellar downloads new releases each time it starts, keeping one older",
-  "runner 自动更新失败：{0}": "Runner update failed: {0}",
-  "{0}（始终最新，现为 {1}）": "{0} (always the newest, now {1})",
-  "已是最新": "Up to date",
-  "有 prefix 写的是源名，用的就是这个最新版本": "A prefix names its source, so it runs on this newest release",
-  "检查更新": "Check for updates",
-  "自动更新跟随最新的 runner": "Update followed runners automatically",
-  "跟随最新": "Followed",
-  "还没有 prefix 跟随最新版本": "No prefix follows a newest release yet",
-  "下载到应用自己的 runner 目录，应用下次启动时使用": "Downloads into the app's own runners; the app uses it when next started",
-  "下载新版本，prefix 下次启动时使用": "Downloads the new release; the prefix uses it when next started",
-  "始终用这个源最新的版本，现为 {0}": "Always this source's newest release, now {0}",
-  "完成": "Done",
-  "更新到 {0}": "Update to {0}",
-  "（始终最新）": " (always the newest)",
-};
+export function t(s, ...args) {
+  let out = s;
+  if (table) {
+    if (Object.hasOwn(table, s)) out = table[s];
+    else warnOnce("text", s);
+  }
+  return fill(out, args);
+}

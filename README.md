@@ -137,6 +137,13 @@ user's settings are changed the same way:
 flatpak run --command=cellar org._7_zip.SevenZip config locale=ja_JP
 ```
 
+## Translating
+
+Cellar's source language is English; its translations are files under
+[`locales/`](locales/), one per language (the GUI's), and under
+[`locales/cli/`](locales/cli/) (the windows a packaged app shows on its own). Adding or updating one is described
+in [TRANSLATING.md](TRANSLATING.md).
+
 ## Building
 
 Requires Go (see `go.mod`).

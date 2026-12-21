@@ -196,6 +196,35 @@ Name[zh_CN]=新窗口
 	}
 }
 
+func TestDesktopName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "com.example.Player.desktop")
+	write := func(body string) { t.Helper(); os.WriteFile(path, []byte("[Desktop Entry]\n"+body), 0o644) }
+	// ll_CC: Name[<ll>_<CC>] first, then Name[<ll>], then Name.
+	write("Name=Player\nName[de]=Spieler\nName[pt]=Jogador\nName[pt_BR]=Jogador (Brasil)\nName[pt_PT]=Jogador (Portugal)\nName[zh_CN]=播放器\nName[zh_TW]=播放器 (台灣)\n")
+	for _, tc := range []struct{ lang, want string }{
+		{"en", "Player"}, {"de", "Spieler"}, {"pt-BR", "Jogador (Brasil)"}, {"pt_BR", "Jogador (Brasil)"},
+		{"pt-PT", "Jogador (Portugal)"}, {"pt", "Jogador"}, {"zh", "播放器"}, {"zh-CN", "播放器"},
+		{"zh-TW", "播放器 (台灣)"}, {"fr", "Player"}, {"", "Player"},
+	} {
+		if got := desktopName(path, tc.lang); got != tc.want {
+			t.Errorf("desktopName(%q) = %q, want %q", tc.lang, got, tc.want)
+		}
+	}
+	// zh without Name[zh_CN] falls back to Name[zh].
+	write("Name=Player\nName[zh]=播放\n")
+	if got := desktopName(path, "zh"); got != "播放" {
+		t.Errorf("desktopName(zh) = %q, want 播放", got)
+	}
+	// zh without Name[zh] falls back to Name; no Name[de] falls back to Name.
+	write("Name=Player\nName[de]=Spieler\n")
+	if got := desktopName(path, "zh"); got != "Player" {
+		t.Errorf("desktopName(zh) = %q, want Player", got)
+	}
+	if got := desktopName(path, "fr"); got != "Player" {
+		t.Errorf("desktopName(fr) = %q, want Player", got)
+	}
+}
+
 func TestCLIEnv(t *testing.T) {
 	p := &Package{ID: "com.example.App", Files: "/deploy/files", Data: "/data"}
 	env := cliEnv([]string{"PATH=/bin", "CELLAR_HOME=/cellar/own", "CELLAR_EXTRA=/x", "CELLAR_PACKAGE=/old", "LANG=C"}, p)

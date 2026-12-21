@@ -38,7 +38,7 @@ func (s *Service) pkgOf(name string) (p *packages.Package, ok bool, err error) {
 	}
 	p, found := packages.Lookup(s.roots, id, uiLang)
 	if !found {
-		return nil, true, fmt.Errorf(tr("没有找到应用 %s", "App %s not found"), id)
+		return nil, true, errors.New(tr("App {0} not found", id))
 	}
 	return p, true, nil
 }
@@ -51,15 +51,15 @@ func pkgErr(err error) error {
 	msg := err.Error()
 	switch {
 	case errors.Is(err, packages.ErrNotLaunched):
-		return errors.New(tr("这个应用还没启动过：先从应用菜单启动一次", "This app has not been started yet: start it once from the app menu"))
+		return errors.New(tr("This app has not been started yet: start it once from the app menu"))
 	case strings.Contains(msg, runner.ErrPackageNoAgent.Error()):
-		return errors.New(tr("应用在运行，但不接受 Cellar 的请求：关闭它，或更新它", "The app is running but takes no requests from Cellar: close it, or update it"))
+		return errors.New(tr("The app is running but takes no requests from Cellar: close it, or update it"))
 	case strings.Contains(msg, "start the app from its own launcher"):
-		return errors.New(tr("应用要从应用菜单启动：它在自己的沙箱里运行", "Start the app from the app menu: it runs in its own sandbox"))
+		return errors.New(tr("Start the app from the app menu: it runs in its own sandbox"))
 	case strings.Contains(msg, "the app has not set up its prefix yet"):
-		return errors.New(tr("应用还没建好 prefix：先从应用菜单启动一次", "The app has not set up its prefix yet: start it once from the app menu"))
+		return errors.New(tr("The app has not set up its prefix yet: start it once from the app menu"))
 	case strings.Contains(msg, appmgrRunnerMsg):
-		return errors.New(tr("FlatPark 应用用自己的 Wine，不能换 runner", "A FlatPark app runs with its own Wine: its runner cannot be changed"))
+		return errors.New(tr("A FlatPark app runs with its own Wine: its runner cannot be changed"))
 	}
 	return err
 }
@@ -75,16 +75,16 @@ func busy(err error) bool {
 // errPkg refuses what a package's prefix does not do from Cellar.
 var (
 	errPkgDesktop = func() error {
-		return errors.New(tr("FlatPark 应用的菜单项由 Flatpak 提供", "A FlatPark app's menu entry comes from Flatpak"))
+		return errors.New(tr("A FlatPark app's menu entry comes from Flatpak"))
 	}
 	errPkgDelete = func() error {
-		return errors.New(tr("FlatPark 应用的 prefix 随应用卸载", "A FlatPark app's prefix goes when the app is uninstalled"))
+		return errors.New(tr("A FlatPark app's prefix goes when the app is uninstalled"))
 	}
 	errPkgLaunch = func() error {
-		return errors.New(tr("从应用菜单启动它", "Start it from the app menu"))
+		return errors.New(tr("Start it from the app menu"))
 	}
 	errPkgRevert = func() error {
-		return errors.New(tr("FlatPark 应用不能撤销修改", "A FlatPark app's edits cannot be undone"))
+		return errors.New(tr("A FlatPark app's edits cannot be undone"))
 	}
 )
 
@@ -139,7 +139,7 @@ func (s *Service) pkgApplyTask(name string, p *packages.Package) (string, error)
 	if id := s.tasks.running(name); id != "" {
 		return id, nil
 	}
-	return s.tasks.start(name, tr("应用配置", "Apply configuration"), func(log func(string)) error {
+	return s.tasks.start(name, tr("Apply configuration"), func(log func(string)) error {
 		_, err := p.Apply(log)
 		return pkgErr(err)
 	}), nil
@@ -183,7 +183,7 @@ func (s *Service) pkgDependencies(p *packages.Package) (DepState, error) {
 	}
 	for _, c := range common {
 		if have[c.Verb] {
-			st.Common = append(st.Common, Dep{c.Verb, tr(c.NoteZh, c.Note), c.Slow})
+			st.Common = append(st.Common, Dep{c.Verb, c.Note, c.Slow})
 		}
 	}
 	return st, nil
@@ -231,7 +231,7 @@ func (s *Service) PrefixGetFontPack(name, pack string) (string, error) {
 	if pk == nil {
 		return "", fmt.Errorf("no font pack %q", pack)
 	}
-	return s.tasks.start(name, fmt.Sprintf(tr("下载 %s", "Download %s"), pk.Name), func(log func(string)) error {
+	return s.tasks.start(name, tr("Download {0}", pk.Name), func(log func(string)) error {
 		return pkgErr(p.GetFontPack(pack, log))
 	}), nil
 }
@@ -253,7 +253,7 @@ func pkgRunInstaller(p *packages.Package, path string) error {
 		return pkgErr(err)
 	}
 	if p.Running {
-		return errors.New(tr("应用正在运行：先关闭它，再运行安装程序", "The app is running: close it first, then run the installer"))
+		return errors.New(tr("The app is running: close it first, then run the installer"))
 	}
 	if _, err := os.Stat(path); err != nil {
 		return err

@@ -25,7 +25,7 @@
 #             source: unpack, look at lib/wine/, run a 32-bit program.
 #
 # Bottles' vaniglia is left out: its current build is 64-bit only.
-#   note      shown in the list, in Chinese (the GUI translates it)
+#   note      shown in the list, in English (the page translates it)
 
 [[source]]
 id = "kron4ek-wow64"
@@ -40,7 +40,7 @@ checksum = "sha256sums.txt"
 layout = "wine"
 kind = "wow64"
 default = true
-note = "推荐：上游原版 Wine，无需 32 位系统库"
+note = "Recommended: upstream Wine, no 32-bit system libraries needed"
 
 [[source]]
 id = "kron4ek-staging-wow64"
@@ -54,7 +54,7 @@ asset_for = "wine-{tag}-staging-{arch}-wow64.tar.xz"
 checksum = "sha256sums.txt"
 layout = "wine"
 kind = "wow64"
-note = "Wine 加 Staging 补丁集，兼容性修补更多"
+note = "Wine with the Staging patch set, more compatibility fixes"
 
 [[source]]
 id = "kron4ek-tkg-wow64"
@@ -68,7 +68,7 @@ asset_for = "wine-{tag}-staging-tkg-{arch}-wow64.tar.xz"
 checksum = "sha256sums.txt"
 layout = "wine"
 kind = "wow64"
-note = "Staging 再加 TkG 的性能与游戏补丁"
+note = "Staging plus TkG's performance and gaming patches"
 
 [[source]]
 id = "kron4ek-proton-wow64"
@@ -82,7 +82,7 @@ asset_for = "wine-{tag}-{arch}-wow64.tar.xz"
 checksum = "sha256sums.txt"
 layout = "wine"
 kind = "wow64"
-note = "Valve Proton 的 Wine，不含 DXVK"
+note = "Valve's Proton Wine, without DXVK"
 
 [[source]]
 id = "ge-proton"
@@ -96,7 +96,7 @@ asset_for = "{tag}-{arch}.tar.gz"
 checksum = ".sha512sum"
 layout = "proton"
 kind = "hybrid"
-note = "Proton 加游戏补丁和媒体编解码，作为普通 Wine 使用，不需要 Steam"
+note = "Proton with gaming patches and media codecs, used as a plain Wine, no Steam needed"
 
 [[source]]
 id = "proton-cachyos"
@@ -111,7 +111,7 @@ arch_v3 = "x86_64_v3"
 checksum = ".sha512sum"
 layout = "proton"
 kind = "hybrid"
-note = "CachyOS 的 Proton，游戏补丁较新，CPU 支持时用 x86-64-v3 版"
+note = "CachyOS's Proton with recent gaming patches; the x86-64-v3 build when the CPU supports it"
 
 [[source]]
 id = "soda"
@@ -125,4 +125,4 @@ asset_for = "{tag}-{arch}.tar.xz"
 checksum = "SHA256SUMS"
 layout = "wine"
 kind = "hybrid"
-note = "Bottles 的默认 runner：Wine 加 Proton 与 TkG 补丁"
+note = "Bottles' default runner: Wine with Proton and TkG patches"
