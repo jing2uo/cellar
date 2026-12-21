@@ -95,6 +95,9 @@ func cjkFace(style, region string) Face {
 // reads, the one its UI fallback starts with.
 var cjkRegions = []string{"SC", "TC", "HK", "JP", "KR"}
 
+// CJKRegion is the Noto CJK region a locale reads first.
+func CJKRegion(locale string) string { return cjkRegion(locale) }
+
 func cjkRegion(locale string) string {
 	switch lang, country, _ := strings.Cut(locale, "_"); {
 	case lang == "zh" && country == "TW":
@@ -387,12 +390,12 @@ func HostLocale() string {
 	return ""
 }
 
-// LinkFont is the SystemLink entry the fallback chain goes on: for glyphs
-// it lacks, every font falls back to Microsoft Sans Serif's links (and
-// Tahoma's), so one entry serves all. The chain is the CJK region the
-// locale reads and the other regions (cjk), then every script's Noto Sans
-// (all): whichever of these are here. Reconcile spreads it over more
-// entries when it outgrows what Wine reads of one.
+// LinkFont is the SystemLink entry the fallback chain is configured under.
+// The chain is the CJK region the locale reads and the other regions
+// (cjk), then every script's Noto Sans (all): whichever of these are here.
+// Wine keeps this entry, and Tahoma's, to itself (Valve's Wine at every
+// start), so reconcile moves the chain onto the fonts programs draw with
+// (placeLinks), and gives Wine's own lists a CJK font they find (cjkSlot).
 const LinkFont = "Microsoft Sans Serif"
 
 // subst renders a Subst role spec ("serif-SC|SC") of a set as a template.

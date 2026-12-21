@@ -32,14 +32,105 @@ func linkSize(name string, entries []string) int {
 	return n
 }
 
-// spreadLinks splits a fallback chain too long for one SystemLink entry.
-// Every font falls back to Microsoft Sans Serif's links, then Tahoma's,
-// so the chain fills those two in turn; what is left goes on the fonts
-// apps end up with (the substitutes' targets) and Segoe UI, which read
-// their own entry first. The CJK regions lead the chain, so they land in
-// the first part; no script font has Han, so they still win for it.
-// It returns how many fonts did not fit anywhere.
-func spreadLinks(reg map[string]map[string]value) int {
+// wineLinks are the SystemLink entries Wine keeps itself (win32u's
+// default_system_link). Upstream Wine writes them back when the code page
+// changes; Valve's Wine, and the runners built on it (soda, GE, wine-tkg's
+// valve presets), whenever a process starts. What cellar puts there does
+// not last, so the chain goes on entries of its own (placeLinks), and
+// Wine's own lists find the CJK fonts through cjkSlots.
+var wineLinks = func() map[string]bool {
+	m := map[string]bool{}
+	for _, n := range []string{"Tahoma", "Microsoft Sans Serif", "Lucida Sans Unicode",
+		"MS Gothic", "MS PGothic", "MS UI Gothic",
+		"Microsoft JhengHei", "Microsoft JhengHei Bold", "Microsoft JhengHei UI", "Microsoft JhengHei UI Bold", "Microsoft JhengHei UI Light",
+		"MingLiU", "PMingLiU", "MingLiU_HKSCS", "MingLiU-ExtB", "PMingLiU-ExtB", "MingLiU_HKSCS-ExtB",
+		"Yu Gothic UI", "Yu Gothic UI Bold", "Yu Gothic UI Light", "Yu Gothic UI Semibold", "Yu Gothic UI Semilight",
+		"Meiryo", "Meiryo Bold", "Meiryo UI", "Meiryo UI Bold", "MS Mincho", "MS PMincho"} {
+		m[strings.ToLower(n)] = true
+	}
+	return m
+}()
+
+func wineOwned(name string) bool { return wineLinks[strings.ToLower(name)] }
+
+// fallbackLinks are the entries every font falls back to after its own:
+// Microsoft Sans Serif's, then Tahoma's. Wine fills them (and Lucida Sans
+// Unicode's) from one list by the code page, wineDefaultLinks.
+var fallbackLinks = []string{config.LinkFont, "Tahoma"}
+
+func wineDefaulted(name string) bool {
+	return slices.ContainsFunc(append(fallbackLinks, "Lucida Sans Unicode"), func(n string) bool { return strings.EqualFold(n, name) })
+}
+
+// wineDefaultLinks is the list Wine gives Tahoma, Microsoft Sans Serif and
+// Lucida Sans Unicode for the code page locale reads (win32u's
+// system_link_tahoma_*, the same upstream and in Valve's Wine).
+func wineDefaultLinks(locale string) []string {
+	const (
+		simsun   = "SIMSUN.TTC,SimSun"
+		mingliu  = "MINGLIU.TTC,PMingLiU"
+		msgothic = "MSGOTHIC.TTC,MS UI Gothic"
+		gulim    = "GULIM.TTC,Gulim"
+		batang   = "BATANG.TTC,Batang"
+		yugoth   = "YUGOTHM.TTC,Yu Gothic UI"
+		msjh     = "MSJH.TTC,Microsoft JhengHei UI"
+		msyh     = "MSYH.TTC,Microsoft YaHei UI"
+		malgun   = "MALGUN.TTF,Malgun Gothic"
+		segsym   = "SEGUISYM.TTF,Segoe UI Symbol"
+	)
+	lang, country, _ := strings.Cut(strings.SplitN(locale, ".", 2)[0], "_")
+	switch {
+	case lang == "zh" && (country == "TW" || country == "HK" || country == "MO"):
+		return []string{"MINGLIU.TTC,PMingLiu", simsun, msgothic, batang, msjh, msyh, yugoth, malgun, segsym}
+	case lang == "zh":
+		return []string{simsun, "MINGLIU.TTC,PMingLiu", msgothic, batang, msyh, msjh, yugoth, malgun, segsym}
+	case lang == "ko":
+		return []string{gulim, msgothic, mingliu, simsun, malgun, yugoth, msjh, msyh, segsym}
+	}
+	return []string{msgothic, mingliu, simsun, gulim, yugoth, msjh, msyh, malgun, segsym}
+}
+
+// wineLocale is the locale Wine runs the prefix in: its [env], else the
+// host's, which it inherits.
+func wineLocale(c *config.Config) string {
+	for _, k := range []string{"LC_ALL", "LANG"} {
+		if v := c.Env[k]; v != "" {
+			return v
+		}
+	}
+	return config.HostLocale()
+}
+
+func linksValue(entries []string) value {
+	b, _ := json.Marshal(entries)
+	return value("multi_sz:" + string(b))
+}
+
+// A cjkSlot is the Windows font file a region's Noto collection is copied
+// in as when that Windows font is not here. Every list of Wine's defaults
+// names SimSun, PMingLiU, MS UI Gothic and Gulim by file (SIMSUN.TTC,SimSun):
+// Wine finds the family through FontSubstitutes (SimSun -> Noto Sans CJK
+// SC) but takes it only from a file of that name. With one, Tahoma's and
+// Microsoft Sans Serif's links reach Noto on every Wine, whatever it puts
+// back. One copy only: Wine keeps one of two files with the same face.
+type cjkSlot struct{ file, family, role string }
+
+var cjkSlots = map[string]cjkSlot{
+	"SC": {"simsun.ttc", "SimSun", "SC"},
+	"TC": {"mingliu.ttc", "PMingLiU", "TC"},
+	"HK": {"mingliu.ttc", "PMingLiU", "TC"},
+	"JP": {"msgothic.ttc", "MS UI Gothic", "JP"},
+	"KR": {"gulim.ttc", "Gulim", "KR"},
+}
+
+// placeLinks puts the fallback chain (config.LinkFont's entry in the
+// config) on the families fonts are drawn in, holders: the substitutes'
+// targets and the like, each entry first in the fonts it serves and left
+// alone by Wine. What one entry cannot hold (the all-scripts chain) goes on
+// Microsoft Sans Serif and Tahoma after Wine's own list, defaults: that
+// lasts with upstream Wine, not with Valve's. It returns how many fonts did
+// not fit anywhere.
+func placeLinks(reg map[string]map[string]value, holders, defaults []string) int {
 	sl := reg[linkKey]
 	v, ok := sl[config.LinkFont]
 	if !ok {
@@ -47,49 +138,45 @@ func spreadLinks(reg map[string]map[string]value) int {
 	}
 	t, d := v.split()
 	var chain []string
-	if t != "multi_sz" || json.Unmarshal([]byte(d), &chain) != nil || linkSize(config.LinkFont, chain) <= linkRoom {
+	if t != "multi_sz" || json.Unmarshal([]byte(d), &chain) != nil {
 		return 0
 	}
-	take := func(name string, rest []string) ([]string, []string) {
-		var part []string
+	delete(sl, config.LinkFont)
+	take := func(name string, part, rest []string) ([]string, []string) {
+		part = slices.Clone(part)
 		for len(rest) > 0 && linkSize(name, append(part, rest[0])) <= linkRoom {
 			part, rest = append(part, rest[0]), rest[1:]
 		}
 		return part, rest
 	}
-	set := func(name string, part []string) {
-		b, _ := json.Marshal(part)
-		sl[name] = value("multi_sz:" + string(b))
-	}
-	first, rest := take(config.LinkFont, chain)
-	set(config.LinkFont, first)
-	if _, user := sl["Tahoma"]; !user && len(rest) > 0 {
-		var part []string
-		part, rest = take("Tahoma", rest)
-		set("Tahoma", part)
-	}
-	if len(rest) == 0 {
-		return 0
-	}
-	subst := reg[normKey(`HKLM\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`)]
-	holders := []string{"Segoe UI"}
-	for _, to := range subst {
-		if t, fam := to.split(); t == "sz" && subst[fam] == "" {
-			holders = append(holders, fam)
-		}
-	}
+	holders = slices.Clone(holders)
 	slices.Sort(holders)
 	holders = slices.Compact(holders)
-	left := 0
+	placed := len(chain)
 	for _, h := range holders {
-		if _, user := sl[h]; user {
+		if _, user := sl[h]; user || wineOwned(h) {
 			continue
 		}
-		part, r := take(h, rest)
-		set(h, part)
-		left = max(left, len(r))
+		part, _ := take(h, nil, chain)
+		sl[h] = linksValue(part)
+		placed = min(placed, len(part))
 	}
-	return left
+	rest := chain[placed:]
+	for _, name := range fallbackLinks {
+		if len(rest) == 0 {
+			break
+		}
+		if _, user := sl[name]; user {
+			continue
+		}
+		var part []string
+		part, rest = take(name, defaults, rest)
+		sl[name] = linksValue(part)
+	}
+	if len(sl) == 0 {
+		delete(reg, linkKey)
+	}
+	return len(rest)
 }
 
 func linkWarning(n int) string {
@@ -118,9 +205,9 @@ func Drifted(p *store.Prefix, c *config.Config, st *store.State) bool {
 }
 
 // linkDrift names the applied SystemLink entries system.reg no longer
-// holds. Wine puts its own Tahoma and Microsoft Sans Serif entries back
-// whenever it starts under another code page (a locale change, or a wine
-// run outside cellar), behind state.json's back.
+// holds, behind state.json's back. Wine's own entries (wineLinks) are not
+// asked about: Wine puts its lists back there, with Valve's Wine at every
+// start, and applying again would not keep them.
 func linkDrift(pfx string, applied map[string]string) map[string]bool {
 	if len(applied) == 0 {
 		return nil
@@ -157,6 +244,9 @@ func linkDrift(pfx string, applied map[string]string) map[string]bool {
 	}
 	drift := map[string]bool{}
 	for n, v := range applied {
+		if wineOwned(n) {
+			continue
+		}
 		var want []string
 		if t, d := value(v).split(); t != "multi_sz" || json.Unmarshal([]byte(d), &want) != nil {
 			continue
