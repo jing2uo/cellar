@@ -24,6 +24,7 @@ import (
 	"github.com/jing2uo/cellar/internal/prefs"
 	"github.com/jing2uo/cellar/internal/reconcile"
 	"github.com/jing2uo/cellar/internal/runner"
+	"github.com/jing2uo/cellar/internal/winapp"
 )
 
 const pkgPrefix = "pkg:"
@@ -120,7 +121,7 @@ func (s *Service) packageRows() []PrefixRow {
 				r.FontSets = []string{}
 			}
 			for _, a := range row.AppRows {
-				r.Apps = append(r.Apps, AppRow{ID: a.ID, Name: a.Name, Exe: a.Exe, Icon: packages.DataURL(a.Icon)})
+				r.Apps = append(r.Apps, AppRow{ID: a.ID, Name: a.Name, Exe: a.Exe, Args: winapp.JoinArgs(a.Args), Icon: packages.DataURL(a.Icon)})
 			}
 		}(&rows[i])
 	}

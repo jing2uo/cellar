@@ -65,9 +65,7 @@ func Add(p *store.Prefix, c *config.Config, prog winapp.Program, cellarBin strin
 	}
 	// A package's launchers are the package's (Flatpak exports them).
 	a := config.App{ID: id, Name: prog.Name, Exe: prog.Exe, Workdir: prog.Workdir, Desktop: !noDesktop && !p.Packaged}
-	if prog.Args != "" {
-		a.Args = strings.Fields(prog.Args)
-	}
+	a.Args = winapp.SplitArgs(prog.Args)
 	if err := os.MkdirAll(filepath.Join(p.Dir, "icons"), 0o755); err == nil {
 		rel := filepath.Join("icons", id+".png")
 		if winapp.ExtractIcon(winapp.UnixPath(p.Pfx, prog.Exe), filepath.Join(p.Dir, rel)) == nil {
@@ -182,6 +180,20 @@ func Rename(cellarBin string, p *store.Prefix, id, name string) error {
 		return err
 	}
 	return RefreshDesktop(cellarBin, p)
+}
+
+// SetArgs sets an app's arguments from a Windows command line ("" for
+// none). Launchers do not carry them (they run `cellar run <prefix>/<app>`),
+// so they stay as they are.
+func SetArgs(p *store.Prefix, id, cmdline string) error {
+	e, err := config.Edit(p.Config)
+	if err != nil {
+		return err
+	}
+	if !e.SetAppArgs(id, winapp.SplitArgs(cmdline)) {
+		return fmt.Errorf("no app %q", id)
+	}
+	return e.Save()
 }
 
 // Remove drops the app and its launcher; program files stay.

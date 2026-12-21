@@ -459,6 +459,7 @@ type AppRow struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Exe     string `json:"exe"`
+	Args    string `json:"args"`           // as one Windows command line
 	Icon    string `json:"icon,omitempty"` // data: URL
 	Desktop bool   `json:"desktop"`        // launcher installed
 }
@@ -544,7 +545,7 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 			if name == "" {
 				name = a.ID
 			}
-			row := AppRow{ID: a.ID, Name: name, Exe: a.Exe, Icon: iconURL(p, a.Icon)}
+			row := AppRow{ID: a.ID, Name: name, Exe: a.Exe, Args: winapp.JoinArgs(a.Args), Icon: iconURL(p, a.Icon)}
 			_, err := os.Stat(filepath.Join(desktop.Dir(), desktop.FileName(p.Name, a.ID)))
 			row.Desktop = err == nil
 			r.Apps = append(r.Apps, row)
@@ -1315,6 +1316,21 @@ func (s *Service) RenameApp(name, id, label string) error {
 		return err
 	}
 	return appmgr.Rename(s.self, p, id, label)
+}
+
+// SetAppArgs sets an app's arguments from a Windows command line.
+func (s *Service) SetAppArgs(name, id, cmdline string) error {
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return err
+		}
+		return pkgErr(pk.SetAppArgs(id, cmdline))
+	}
+	p, err := store.Open(name)
+	if err != nil {
+		return err
+	}
+	return appmgr.SetArgs(p, id, cmdline)
 }
 
 func (s *Service) RemoveApp(name, id string) error {
