@@ -227,6 +227,7 @@ select option { background: var(--panel); color: var(--text); }
 .menu button { border: none; background: none; text-align: left; padding: 7px 10px; border-radius: 6px; }
 .menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .menu button.danger { color: var(--err); }
+dialog button.danger { color: var(--err); }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 2px; }
 .task { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
 .task pre { margin: 8px 0 0; max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 11.5px; color: var(--mute); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
@@ -752,6 +753,7 @@ function prefixMenu(name) {
         toast(t("Renamed to {0}", to)); await load();
       } catch (e) { fail(e); }
     }]];
+  const clean = isPkg(rowOf(name)) ? [] : [[t("Clean up"), () => cleanUp(name)]];
   const del = isPkg(rowOf(name)) ? [] : [[t("Delete prefix"), async () => {
       if (!await ask(t("Delete prefix {0}? Its programs and data go with it. This cannot be undone.", name))) return;
       try {
@@ -766,9 +768,53 @@ function prefixMenu(name) {
     [t("Wine settings"), tool("winecfg")], [t("Control panel"), tool("control")], [t("Registry editor"), tool("regedit")], [t("File manager"), tool("explorer")],
     [t("Command prompt"), tool("wineconsole")], [t("Task manager"), tool("taskmgr")], [t("Built-in programs"), () => runExe(name)], null,
     [t("End all processes"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
-    ...ren, ...del,
+    ...clean, ...ren, ...del,
   ];
 }
+// cleanUp is the prefix's clean-up: each kind with what it holds, picked
+// with checkboxes; what the picked kinds delete is listed, and Delete
+// removes it (cleanup.Scan / Clean).
+const cleanKinds = () => ({
+  stale: [t("Files an earlier Wine left"), t("Wine DLLs in system32 / syswow64 that the current Wine no longer has; programs that load them may fail")],
+  temp: [t("Temp directories"), t("What installers and programs left in the prefix's Windows temp directories")],
+  runs: [t("Run records"), t("Logs of finished runs")],
+});
+async function cleanUp(name) {
+  let items;
+  try { items = await call("CleanScan", name); } catch (e) { fail(e); return; }
+  const kinds = cleanKinds();
+  dialog(`<b>${t("Clean up {0}", esc(label(name)))}</b>
+    <div class="rlist" style="margin:12px 0">${items.map((it) => {
+      const [title, note] = kinds[it.kind], n = it.paths.length, busy = n && it.busy;
+      return `<label class="rrow"><input type="checkbox" data-k="${it.kind}" ${n && !busy ? "checked" : ""} ${busy || !n ? "disabled" : ""} style="width:auto;margin:0">
+        <div class="grow"><b>${title}</b> <span class="tag">${n ? t("{0} items, {1}", n, bytes(it.bytes)) : t("Nothing to clean")}</span>
+          <div class="sub">${busy ? t("Programs are running in the prefix: end them first") : note}</div></div></label>`;
+    }).join("")}</div>
+    <div class="meta">${t("To be deleted")}</div>
+    <ul class="changes" id="cleanlist"></ul>
+    <div class="row" style="margin-top:12px"><button id="c">${t("Cancel")}</button><button id="a" class="danger">${t("Delete")}</button></div>`, (d) => {
+    const picked = () => [...d.querySelectorAll("input[data-k]:checked")].map((x) => x.dataset.k);
+    const list = () => {
+      const ks = picked();
+      const rows = items.filter((it) => ks.includes(it.kind)).flatMap((it) => it.paths.map((p) => `<li><span class="op op-delete">${it.kind}</span>${esc(p)}</li>`));
+      d.querySelector("#cleanlist").innerHTML = rows.join("") || `<li class="meta">${t("Nothing picked")}</li>`;
+      d.querySelector("#a").disabled = !rows.length;
+    };
+    d.querySelectorAll("input[data-k]").forEach((x) => x.onchange = list);
+    list();
+    d.querySelector("#c").onclick = () => d.close();
+    d.querySelector("#a").onclick = async () => {
+      d.close();
+      try {
+        const done = await call("Clean", name, picked());
+        const n = done.reduce((a, it) => a + it.paths.length, 0), b = done.reduce((a, it) => a + it.bytes, 0);
+        toast(t("Deleted {0} items, {1} freed", n, bytes(b)));
+      } catch (e) { fail(e); }
+      if (sel === name) showRuns(name);
+    };
+  });
+}
+
 // listMenu is a list item's right click: the menu of the ⋯ on its page,
 // for a package only once it is installed (before, its page has none).
 function listMenu(ev, name) {
@@ -906,7 +952,7 @@ const fontSources = () => [
 
 const settingTabs = () => {
   const n = [...cellars, ...bottles].filter((b) => !b.imported).length;
-  return [["general", t("General")], ["fonts", t("Fonts")], ["runner", "Runner"], ["import", n ? t("Import ({0})", n) : t("Import")]];
+  return [["general", t("General")], ["fonts", t("Fonts")], ["runner", "Runner"], ["cache", t("Cache")], ["import", n ? t("Import ({0})", n) : t("Import")]];
 };
 
 function renderSettings() {
@@ -914,7 +960,7 @@ function renderSettings() {
     <div class="tabs">${settingTabs().map(([k, label]) => `<button data-tab="${k}" class="${setTab === k ? "on" : ""}">${label}</button>`).join("")}</div>
     <div id="settab"></div>`;
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { setTab = b.dataset.tab; renderSettings(); });
-  ({ general: renderGeneral, fonts: renderFonts, runner: renderRunners, import: renderImport })[setTab]();
+  ({ general: renderGeneral, fonts: renderFonts, runner: renderRunners, cache: renderCache, import: renderImport })[setTab]();
 }
 const onTab = (tab) => sel === SETTINGS && setTab === tab && $("#settab");
 
@@ -1151,10 +1197,45 @@ async function renderGeneral() {
   // A new language re-renders everything: reload the data and the page.
   $("#uilang").onchange = async (ev) => { if (await saveUI({ language: ev.target.value })) { await load(); toast(t("Saved")); } };
   $("#homedir").onclick = () => call("OpenHome").catch(fail);
+
   $("#repo").onclick = (ev) => { ev.preventDefault(); call("OpenURL", REPO).catch(fail); };
   $("#copyinfo").onclick = async () => {
     const text = rows.map(([k, v]) => `${k}: ${v || t("Unknown")}`).join("\n");
     try { await call("CopyText", text); toast(t("Copied")); } catch (e) { fail(e); }
+  };
+}
+
+// renderCache lists winetricks' download cache file by file: what each is
+// for (the verbs installing from it, the prefixes using them), each
+// deleted on its own or all at once. A deleted file is downloaded again
+// when a verb needing it is next installed.
+async function renderCache() {
+  const files = await call("CacheEntries");
+  if (!onTab("cache")) return;
+  const total = files.reduce((a, f) => a + f.bytes, 0);
+  const verbs = (f) => {
+    if (!f.verbs.length) return `<span class="tag">${t("Unknown verb")}</span>`;
+    const shown = f.verbs.slice(0, 6).map((v) => `<span class="tag" title="${esc(v.title || v.name)}">${esc(v.name)}</span>`).join(" ");
+    const more = f.verbs.length - 6;
+    return shown + (more > 0 ? ` <span class="tag" title="${esc(f.verbs.slice(6).map((v) => v.name).join(listSeparator()))}">${t("+{0} more", more)}</span>` : "");
+  };
+  $("#settab").innerHTML = `<section><div class="sechead"><h2>${t("winetricks downloads")}</h2>
+      <div class="actions"><button id="clearcache" ${files.length ? "" : "disabled"}>${t("Delete all")}</button></div></div>
+    <div class="meta">${t("Installers winetricks downloaded for dependencies, shared by all prefixes: {0} in {1} files. A deleted file is downloaded again when a dependency needing it is next installed; installed dependencies are unaffected.", bytes(total), files.length)}</div>
+    <div class="rlist" style="margin-top:10px">${files.length ? files.map((f, i) => `<div class="rrow"><div class="grow">
+        <b class="mono">${esc(f.path)}</b> <span class="tag">${bytes(f.bytes)}</span>
+        <div class="sub" style="white-space:normal">${t("For")} ${verbs(f)}
+          · ${f.prefixes.length ? t("used by {0}", f.prefixes.map((p) => esc(label(p))).join(listSeparator())) : t("no prefix uses it")}</div></div>
+      <button data-rmc="${i}">${t("Delete")}</button></div>`).join("") : `<div class="empty">${t("The cache is empty")}</div>`}</div></section>`;
+  document.querySelectorAll("[data-rmc]").forEach((b) => b.onclick = async () => {
+    const f = files[b.dataset.rmc];
+    try { await call("RemoveCacheEntry", f.path); toast(t("Deleted {0}", f.path)); } catch (e) { fail(e); }
+    renderCache();
+  });
+  $("#clearcache").onclick = async () => {
+    if (!await ask(t("Delete all of winetricks' downloads ({0})?", bytes(total)))) return;
+    try { await call("ClearCache"); toast(t("Download cache cleared")); } catch (e) { fail(e); }
+    renderCache();
   };
 }
 
@@ -1417,6 +1498,8 @@ const coreSelect = (core, globalCore) => `<select id="corefonts" class="compact"
     <option value="liberation" ${core === "liberation" ? "selected" : ""}>Liberation</option></select>`;
 const readCore = (d) => d.querySelector("#corefonts")?.value || "";
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
+// bytes is a size for a clean-up: KB below a megabyte, MB and GB above.
+const bytes = (n) => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? mb(n) : `${Math.ceil(n / 1024)} KB`;
 // wireFonts makes "all" carry the sets it includes: ticked, it ticks and
 // locks them.
 function wireFonts(d, name = "") {
@@ -1672,7 +1755,7 @@ function procs(name) {
     <div class="vlist" id="pl"><div class="empty" style="padding:10px">${t("Loading…")}</div></div>
     <div id="bl"></div>
     <div class="row"><span class="meta" id="cnt"></span><span style="flex:1"></span>
-      <button id="c">${t("Close")}</button><button id="blk">${t("Block")}</button><button id="end" class="primary">${t("End process")}</button></div>`, (d) => {
+      <button id="c">${t("Cancel")}</button><button id="blk">${t("Block")}</button><button id="end" class="primary">${t("End process")}</button></div>`, (d) => {
     d.addEventListener("close", () => { gen++; clearTimeout(timer); load(); }, { once: true });
     d.querySelector("#c").onclick = () => d.close();
     const chosen = () => list.filter((p) => picked.has(p.pid));

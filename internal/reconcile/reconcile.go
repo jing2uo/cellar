@@ -30,7 +30,7 @@ import (
 )
 
 type Change struct {
-	Op    string `json:"op"` // init update addons set delete link(copy font) unlink map unmap install
+	Op    string `json:"op"` // init update addons prune set delete link(copy font) unlink map unmap install
 	Key   string `json:"key,omitempty"`
 	Name  string `json:"name,omitempty"`
 	Value string `json:"value,omitempty"`
@@ -67,6 +67,8 @@ func (c Change) string() string {
 		return fmt.Sprintf("%-6s prefix  %s", c.Op, c.Value)
 	case "addons":
 		return "addons  " + c.Value + "  (wineboot -u)"
+	case "prune":
+		return "prune  " + c.Name + "  (left by an earlier Wine)"
 	case "set":
 		s := fmt.Sprintf("set    %s\\%s = %s", c.Key, c.Name, c.Value)
 		if c.Old != "" {
@@ -113,6 +115,7 @@ type Plan struct {
 	unlink  []string
 	drives  map[string]string // letter -> host path, "" removes
 	deps    []string          // winetricks verbs to install
+	prune   []string          // stale builtins, under drive_c/windows (prune.go)
 	install *Change           // vendor installer step
 	file    []byte            // cellar.toml as planned, kept once applied
 
@@ -297,6 +300,19 @@ func (pl *Plan) diff(force bool) {
 		}
 	}
 
+	// A Wine update leaves the builtins the new Wine lacks (prune.go):
+	// they go with it. From outside a package the update is the
+	// package's, its Wine maybe not the one found here. Those found
+	// without an update are for the prefix's clean-up (cleanup.go).
+	pl.prune = nil
+	update := slices.ContainsFunc(pl.Changes, func(c Change) bool { return c.Op == "update" })
+	if update && !pl.p.External && pl.r != nil {
+		for _, f := range StaleBuiltins(pl.p.Pfx, pl.r) {
+			pl.prune = append(pl.prune, f)
+			pl.Changes = append(pl.Changes, Change{Op: "prune", Name: f})
+		}
+	}
+
 	pl.install = nil
 	if ch, err := pl.installChange(); err != nil {
 		pl.Warnings = appendOnce(pl.Warnings, err.Error())
@@ -338,7 +354,7 @@ func (pl *Plan) deferOutside(initialized bool) {
 }
 
 func opOrder(c Change) string {
-	o := map[string]string{"init": "0", "update": "0", "addons": "0", "delete": "1", "set": "2", "unlink": "3", "link": "4", "unmap": "5", "map": "6", "install": "7"}[c.Op]
+	o := map[string]string{"init": "0", "update": "0", "addons": "0", "prune": "05", "delete": "1", "set": "2", "unlink": "3", "link": "4", "unmap": "5", "map": "6", "install": "7"}[c.Op]
 	if c.Op == "install" {
 		return o // dependencies in config order, the app's installer last
 	}
@@ -702,6 +718,16 @@ func (pl *Plan) apply(log func(string), s *stager) error {
 	}
 
 	s.enter(StageWine)
+	if len(pl.prune) > 0 {
+		say(fmt.Sprintf("remove %d files an earlier Wine left", len(pl.prune)))
+		win := filepath.Join(pl.p.Pfx, "drive_c", "windows")
+		for _, f := range pl.prune {
+			if err := os.Remove(filepath.Join(win, filepath.FromSlash(f))); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("prune: %w", err)
+			}
+			log("  removed " + f)
+		}
+	}
 	if err := linkAddons(pl.p.Pfx, pl.want.addons); err != nil {
 		return fmt.Errorf("add-ons: %w", err)
 	}

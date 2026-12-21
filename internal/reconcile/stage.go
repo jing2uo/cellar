@@ -86,7 +86,7 @@ func (pl *Plan) Stages() []Stage {
 			continue
 		}
 		switch c.Op {
-		case "init", "update", "addons":
+		case "init", "update", "addons", "prune":
 			has[StageWine] = true
 		case "set", "delete", "link", "unlink", "map", "unmap":
 			has[StageConfig] = true

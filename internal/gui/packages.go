@@ -86,6 +86,9 @@ var (
 	errPkgRevert = func() error {
 		return errors.New(tr("A FlatPark app's edits cannot be undone"))
 	}
+	errPkgClean = func() error {
+		return errors.New(tr("A FlatPark app's prefix cannot be cleaned up from Cellar"))
+	}
 )
 
 // packageRows are the packages' rows, after the prefixes. An installed

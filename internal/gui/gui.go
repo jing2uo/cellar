@@ -24,6 +24,7 @@ import (
 
 	"github.com/jing2uo/cellar/internal/about"
 	"github.com/jing2uo/cellar/internal/appmgr"
+	"github.com/jing2uo/cellar/internal/cleanup"
 	"github.com/jing2uo/cellar/internal/config"
 	"github.com/jing2uo/cellar/internal/desktop"
 	"github.com/jing2uo/cellar/internal/display"
@@ -725,6 +726,55 @@ func (s *Service) ClearRuns(name string) error {
 	}
 	return launch.ClearRuns(p)
 }
+
+// CleanScan lists what the prefix's clean-up would remove, by kind
+// (cleanup.Scan), for the clean-up dialog to offer.
+func (s *Service) CleanScan(name string) ([]cleanup.Item, error) {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return nil, errPkgClean()
+	}
+	p, c, err := open(name)
+	if err != nil {
+		return nil, err
+	}
+	r, _ := runner.ForPrefix(p.Pfx, c.Runner) // none: stale builtins unknown
+	return cleanup.Scan(p, r), nil
+}
+
+// Clean removes the kinds picked in the clean-up dialog, and returns what
+// it removed.
+func (s *Service) Clean(name string, kinds []string) ([]cleanup.Item, error) {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return nil, errPkgClean()
+	}
+	if s.tasks.running(name) != "" {
+		return nil, errors.New(tr("This prefix still has a running task; wait for it to finish"))
+	}
+	p, c, err := open(name)
+	if err != nil {
+		return nil, err
+	}
+	r, _ := runner.ForPrefix(p.Pfx, c.Runner)
+	ks := make([]cleanup.Kind, len(kinds))
+	for i, k := range kinds {
+		ks[i] = cleanup.Kind(k)
+	}
+	done, err := cleanup.Clean(p, r, ks)
+	if errors.Is(err, cleanup.ErrBusy) {
+		return nil, errors.New(tr("Programs are running in the prefix: end them before emptying its temp directories"))
+	}
+	return done, err
+}
+
+// CacheEntries lists winetricks' download cache, each file with the verbs
+// that install from it and the prefixes using them.
+func (s *Service) CacheEntries() []cleanup.CacheEntry { return cleanup.CacheEntries() }
+
+// RemoveCacheEntry removes one file of winetricks' download cache.
+func (s *Service) RemoveCacheEntry(path string) error { return cleanup.RemoveCacheEntry(path) }
+
+// ClearCache empties winetricks' download cache.
+func (s *Service) ClearCache() error { return cleanup.ClearCache() }
 
 func (s *Service) Log(name, id string) (string, error) {
 	if pk, ok, err := s.pkgOf(name); ok {
