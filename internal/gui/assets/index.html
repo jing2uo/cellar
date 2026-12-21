@@ -295,6 +295,15 @@ table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 /* FlatPark apps in the list: their own icon and name, and how they are. */
 .item .pname { min-width: 0; } .item .pname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item img.ico, h1 img.ico { object-fit: contain; } h1 img.ico { width: 26px; height: 26px; }
+/* A prefix's icon as an emoji: the size of the image it stands for. */
+.emo { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; font-size: 14px; line-height: 1; font-weight: 400; }
+h1 .emo { width: 26px; height: 26px; font-size: 22px; }
+/* The icon picker of a prefix's settings. */
+.icons { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.icons button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; font-size: 18px; line-height: 1; }
+.icons button img { width: 20px; height: 20px; object-fit: contain; }
+.icons button.on { border-color: var(--accent); background: var(--accent-soft); }
+.icons input { width: 64px; text-align: center; }
 .s-run, .item small.s-run { color: var(--ok); }
 .badge.s-run { font-weight: 600; }
 </style>
@@ -427,6 +436,18 @@ function pkgMark(p) {
   return `<small class="s-${p.state}">●</small>`;
 }
 const pkgIcon = (p) => p.package.icon ? `<img class="ico" src="${p.package.icon}" alt="">` : "";
+// A prefix's own icon (prefs [ui] icons): an emoji, or app:<id> for one of
+// its apps' icons. Unset, or the app gone or without an icon: the default.
+const PREFIX_EMOJI = "🍷";
+const EMOJIS = ["🍷", "🍇", "🥂", "🍾", "🪟", "🎮", "🕹️", "💼", "📈", "📊", "💬", "🎵", "🎬", "🎨", "📷", "📚", "✏️", "🧪", "🛠️", "🌐", "🗂️", "🧩"];
+function prefixIcon(p) {
+  const ic = p.icon || "";
+  if (ic.startsWith("app:")) {
+    const a = p.apps.find((x) => x.id === ic.slice(4));
+    if (a && a.icon) return `<img class="ico" src="${a.icon}" alt="">`;
+  }
+  return `<span class="emo">${esc(ic && !ic.startsWith("app:") ? ic : PREFIX_EMOJI)}</span>`;
+}
 
 function renderList() {
   const local = prefixes.filter((p) => p.source === "local"), pkgs = prefixes.filter(isPkg);
@@ -434,7 +455,7 @@ function renderList() {
   // packages below keep their own order.
   $("#list").innerHTML = `<div class="group gh"><span>${t("Prefix 列表")}</span><button id="new" class="gadd" title="${t("新建 prefix")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>` +
     `<div id="locals">${local.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-n="${esc(p.name)}">
-      <span>${esc(p.name)}</span><small class="s-${p.state}">●</small></div>`).join("") || `<div class="empty item">${t("还没有 prefix")}</div>`}</div>` +
+      <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span><small class="s-${p.state}">●</small></div>`).join("") || `<div class="empty item">${t("还没有 prefix")}</div>`}</div>` +
     (pkgs.length ? `<div class="group gh"><span>${t("FlatPark 应用")}</span></div>` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
       <span class="withico pname">${pkgIcon(p)}<span>${esc(p.label)}</span></span>${pkgMark(p)}</div>`).join("") : "");
   $("#sys").innerHTML = `<div class="item ${sel === SETTINGS ? "sel" : ""}" id="settingsitem"><span class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>${t("设置")}</span></div>`;
@@ -583,7 +604,7 @@ async function renderMain() {
   const pkg = isPkg(p);
   $("#main").innerHTML = `
     <div class="head">
-      <div class="grow"><div class="titlerow"><h1 class="withico">${pkg ? pkgIcon(p) : ""}${esc(p.label)}</h1>
+      <div class="grow"><div class="titlerow"><h1 class="withico">${pkg ? pkgIcon(p) : prefixIcon(p)}${esc(p.label)}</h1>
         <button id="pmenu" class="more" title="${t("更多操作")}">⋯</button></div>
         <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
           ${pkg && p.package.running ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
@@ -1528,6 +1549,29 @@ function readSize(d) {
   return c;
 }
 
+// iconField picks a prefix's icon: an emoji of the row, one typed in, or
+// the icon of one of its apps. The one chosen is in data-icon ("" default).
+function iconField(p) {
+  const cur = p.icon || "", custom = cur && !cur.startsWith("app:") && !EMOJIS.includes(cur) ? cur : "";
+  const apps = p.apps.filter((a) => a.icon);
+  return `<div class="icons" id="icons" data-icon="${esc(cur)}">
+    ${EMOJIS.map((e) => `<button data-ic="${esc(e === PREFIX_EMOJI ? "" : e)}" title="${e === PREFIX_EMOJI ? esc(t("默认")) : ""}">${e}</button>`).join("")}
+    ${apps.map((a) => `<button data-ic="app:${esc(a.id)}" title="${esc(a.name)}"><img src="${a.icon}" alt=""></button>`).join("")}
+    <input id="icx" maxlength="16" placeholder="${esc(t("其他"))}" title="${esc(t("输入或粘贴一个 emoji"))}" value="${esc(custom)}"></div>`;
+}
+function wireIcon(d) {
+  const box = d.querySelector("#icons"), x = d.querySelector("#icx");
+  const mark = () => box.querySelectorAll("[data-ic]").forEach((b) => b.classList.toggle("on", !x.value.trim() && b.dataset.ic === box.dataset.icon));
+  box.querySelectorAll("[data-ic]").forEach((b) => b.onclick = () => { box.dataset.icon = b.dataset.ic; x.value = ""; mark(); });
+  x.oninput = () => { const v = x.value.trim(); box.dataset.icon = v; mark(); };
+  mark();
+}
+// readIcon is the picked icon; the default emoji picked or typed is "".
+function readIcon(d) {
+  const v = d.querySelector("#icons").dataset.icon;
+  return v === PREFIX_EMOJI ? "" : v;
+}
+
 async function settings(name) {
   let st, ds, pf;
   try { [st, ds, pf] = await Promise.all([call("Settings", name), call("DesktopSizes"), call("PrefixFonts", name, "")]); } catch (e) { fail(e); return; }
@@ -1545,6 +1589,7 @@ async function settings(name) {
       <label title="${esc(LOCALE_NOTE())}">${t("区域")}</label>${localeField(st.locale)}
       <label title="${esc(pkg ? t("界面缺的字用 Noto 字体补齐，用这个应用自己的字体库") : FONTS_NOTE())}">${t("字体")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core)}
       <label title="${esc(ADDONS_NOTE())}">${t("组件")}</label>${addonField(st.gecko, st.mono)}
+      ${pkg ? "" : `<label title="${esc(t("侧栏和标题里显示的图标；可以用 emoji，也可以用这个 prefix 里某个应用的图标"))}">${t("图标")}</label>${iconField(rowOf(name))}`}
     </div>
     <div id="e" class="err"></div>
     <div class="row"><button id="c">${t("取消")}</button><button id="s" class="primary">${t("保存并应用")}</button></div>`, (d) => {
@@ -1552,12 +1597,17 @@ async function settings(name) {
     wireFonts(d, name);
     wireSize(d);
     showFontStatus(d, name);
+    if (!pkg) wireIcon(d);
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#s").onclick = async () => {
       try {
         const next = { ...st, runner: pkg ? st.runner : d.querySelector("#rn").value, locale: readLocale(d), font_sets: readFonts(d), core_fonts: readCore(d), windows_version: d.querySelector("#wv").value,
           virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value,
           gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked };
+        if (!pkg) {
+          const ic = readIcon(d);
+          if (ic !== (rowOf(name).icon || "")) { await call("SetPrefixIcon", name, ic); rowOf(name).icon = ic; renderList(); }
+        }
         await call("SaveSettings", name, next); d.close(); await applyNow(name);
       }
       catch (e) { d.querySelector("#e").textContent = e.message || e; }

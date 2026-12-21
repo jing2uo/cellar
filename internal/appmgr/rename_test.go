@@ -34,6 +34,7 @@ func TestRenamePrefix(t *testing.T) {
 	desktop.Install("/bin/cellar", p, &c.Apps[0]) // a has a launcher, b none
 	pr := prefs.Load()
 	pr.UI.Order = []string{"taken", "old"}
+	pr.UI.Icons = map[string]string{"old": "app:a", "taken": "🎮"}
 	if err := prefs.Save(pr); err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +80,21 @@ func TestRenamePrefix(t *testing.T) {
 	if o := prefs.Load().UI.Order; len(o) != 2 || o[1] != "new" {
 		t.Errorf("order %v", o)
 	}
+	if ic := prefs.Load().UI.Icons; ic["new"] != "app:a" || ic["old"] != "" || ic["taken"] != "🎮" {
+		t.Errorf("icons %v", ic)
+	}
 	runs, err := launch.Runs(np)
 	if err != nil || len(runs) != 1 {
 		t.Fatalf("runs %v %v", runs, err)
 	}
 	if b, err := os.ReadFile(runs[0].Log); err != nil || string(b) != "hello\n" {
 		t.Errorf("old run's log: %q %v", b, err)
+	}
+	if err := DeletePrefix(np); err != nil {
+		t.Fatal(err)
+	}
+	if ic := prefs.Load().UI.Icons; len(ic) != 1 || ic["taken"] != "🎮" {
+		t.Errorf("icons after delete %v", ic)
 	}
 }
 

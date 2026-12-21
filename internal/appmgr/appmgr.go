@@ -340,7 +340,15 @@ func DeletePrefix(p *store.Prefix) error {
 			desktop.Remove(p, a.ID)
 		}
 	}
-	return os.RemoveAll(p.Dir)
+	if err := os.RemoveAll(p.Dir); err != nil {
+		return err
+	}
+	// Its icon goes too: a new prefix of the name starts with the default.
+	if pr := prefs.Load(); pr.UI.Icons[p.Name] != "" {
+		delete(pr.UI.Icons, p.Name)
+		prefs.Save(pr)
+	}
+	return nil
 }
 
 // ErrPrefixBusy: a prefix is renamed only with nothing running in it.
@@ -379,9 +387,9 @@ func PlanRename(p *store.Prefix, name string) (*RenamePlan, error) {
 }
 
 // RenamePrefix gives a prefix a new name: its directory moves, and with it
-// its launchers (named after the prefix, and calling it by name) and its
-// place in the sidebar's order. Nothing inside the Wine prefix records where
-// it is, so it needs no change; a move within one filesystem also keeps the
+// its launchers (named after the prefix, and calling it by name), its
+// place in the sidebar's order and its icon. Nothing inside the Wine prefix
+// records where it is, so it needs no change; a move within one filesystem also keeps the
 // directory's inode, the wineserver's key. What runs in the prefix has the
 // old path open, so the rename waits until nothing does.
 func RenamePrefix(cellarBin string, p *store.Prefix, name string) (*store.Prefix, error) {
@@ -415,6 +423,10 @@ func RenamePrefix(cellarBin string, p *store.Prefix, name string) (*store.Prefix
 	if ids, ok := pr.UI.AppOrder[p.Name]; ok {
 		delete(pr.UI.AppOrder, p.Name)
 		pr.UI.AppOrder[name], moved = ids, true
+	}
+	if ic, ok := pr.UI.Icons[p.Name]; ok {
+		delete(pr.UI.Icons, p.Name)
+		pr.UI.Icons[name], moved = ic, true
 	}
 	if moved {
 		prefs.Save(pr)
