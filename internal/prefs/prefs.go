@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -62,7 +64,14 @@ type UI struct {
 	AppOrder map[string][]string `toml:"app_order,omitempty" json:"app_order"`
 	// AppView is how a prefix's page shows its apps: "" cards, list rows.
 	AppView string `toml:"app_view,omitempty" json:"app_view"`
+	// Icons is each prefix's sidebar icon, by prefix name: an emoji, or
+	// "app:<id>" for the icon of one of its apps. A prefix not in it, or
+	// whose app is gone or has no icon, shows the GUI's default emoji.
+	Icons map[string]string `toml:"icons,omitempty" json:"icons"`
 }
+
+// AppIcon is the prefix of an Icons value naming one of the prefix's apps.
+const AppIcon = "app:"
 
 // App views: cards side by side (the default) or a list of rows.
 const (
@@ -130,6 +139,11 @@ func Save(p Prefs) error {
 	default:
 		return fmt.Errorf("app view %q (want %s, or empty for cards)", p.UI.AppView, ViewList)
 	}
+	for name, ic := range p.UI.Icons {
+		if err := CheckIcon(ic); err != nil {
+			return fmt.Errorf("icon of %s: %w", name, err)
+		}
+	}
 	b, err := toml.Marshal(p)
 	if err != nil {
 		return err
@@ -142,4 +156,19 @@ func Save(p Prefs) error {
 		return err
 	}
 	return os.Rename(tmp, path())
+}
+
+// CheckIcon accepts an Icons value: "app:<id>", or a short run of
+// printable text, an emoji (a ZWJ sequence or a flag included); "" unsets.
+func CheckIcon(ic string) error {
+	if strings.HasPrefix(ic, AppIcon) {
+		if ic == AppIcon {
+			return fmt.Errorf("%q names no app", ic)
+		}
+		return nil
+	}
+	if len(ic) > 32 || strings.IndexFunc(ic, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return fmt.Errorf("%q is not an emoji", ic)
+	}
+	return nil
 }

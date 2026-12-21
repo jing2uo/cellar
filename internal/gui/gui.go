@@ -197,10 +197,10 @@ func (s *Service) Prefs() prefs.Prefs { return prefs.Load() }
 
 func (s *Service) SavePrefs(p prefs.Prefs) error {
 	// The pages hold the settings from when they rendered; the orders are
-	// SetPrefixOrder's and SetAppOrder's, the view SetAppView's, and a
-	// change since must not be undone.
+	// SetPrefixOrder's and SetAppOrder's, the view SetAppView's, the icons
+	// SetPrefixIcon's, and a change since must not be undone.
 	cur := prefs.Load().UI
-	p.UI.Order, p.UI.AppOrder, p.UI.AppView = cur.Order, cur.AppOrder, cur.AppView
+	p.UI.Order, p.UI.AppOrder, p.UI.AppView, p.UI.Icons = cur.Order, cur.AppOrder, cur.AppView, cur.Icons
 	if err := prefs.Save(p); err != nil {
 		return err
 	}
@@ -490,6 +490,9 @@ type PrefixRow struct {
 	// RunnerUpdate: a newer release of it, as the cached catalog knows.
 	RunnerTarget string `json:"runner_target,omitempty"`
 	RunnerUpdate string `json:"runner_update,omitempty"`
+	// Icon is a local prefix's sidebar icon as set: an emoji, app:<id>, or
+	// "" for the default (prefs.UI.Icons).
+	Icon string `json:"icon,omitempty"`
 }
 
 // runnerUpdate is the version of the newer release of the source a runner
@@ -523,7 +526,7 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 	slices.SortStableFunc(names, func(a, b string) int { return rank(a) - rank(b) })
 	rows := []PrefixRow{}
 	for _, n := range names {
-		r := PrefixRow{Name: n, Label: n, Source: "local", State: "error", Apps: []AppRow{}}
+		r := PrefixRow{Name: n, Label: n, Icon: ui.Icons[n], Source: "local", State: "error", Apps: []AppRow{}}
 		p, err := store.Open(n)
 		var c *config.Config
 		if err == nil {
@@ -598,6 +601,27 @@ func (s *Service) SetAppOrder(name string, ids []string) error {
 		p.UI.AppOrder = map[string][]string{}
 	}
 	p.UI.AppOrder[name] = ids
+	return prefs.Save(p)
+}
+
+// SetPrefixIcon sets the sidebar icon of a prefix: an emoji, "app:<id>"
+// for one of its apps' icons, or "" for the default.
+func (s *Service) SetPrefixIcon(name, icon string) error {
+	if _, ok, _ := s.pkgOf(name); ok {
+		return errors.New(tr("FlatPark 应用用自己的图标", "A FlatPark app shows its own icon"))
+	}
+	if err := prefs.CheckIcon(icon); err != nil {
+		return err
+	}
+	p := prefs.Load()
+	if icon == "" {
+		delete(p.UI.Icons, name)
+	} else {
+		if p.UI.Icons == nil {
+			p.UI.Icons = map[string]string{}
+		}
+		p.UI.Icons[name] = icon
+	}
 	return prefs.Save(p)
 }
 
