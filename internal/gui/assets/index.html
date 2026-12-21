@@ -110,7 +110,7 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .dop { display: inline-block; width: 18px; font-weight: 600; }
 /* The advanced settings keep one size on both tabs: the switches scroll
    inside it, the text fills it. */
-#adv { height: min(62vh, 560px); overflow: auto; }
+#adv { height: min(62vh, 560px); overflow: auto; margin-bottom: 16px; }
 #adv textarea { height: 100%; margin: 0; resize: none; }
 /* The switches: a list of rows, name and note on the left, the control
    on the right; an off/on switch makes its whole row clickable. */
@@ -123,15 +123,7 @@ label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in sr
 .twnote { color: var(--mute); font-size: 12px; line-height: 1.5; margin-top: 2px; }
 .twnote .aside { color: var(--warn); }
 .twctl { flex: none; }
-.twctl select {
-  appearance: none; -webkit-appearance: none; width: 168px; margin: 0; padding: 5px 30px 5px 11px; cursor: pointer;
-  background-color: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
-  transition: border-color .15s, box-shadow .15s;
-}
-.twctl select:hover { border-color: var(--mute); }
-.twctl select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.twctl select { width: 168px; margin: 0; background-color: var(--panel); }
 .switch { position: relative; display: block; width: 38px; height: 22px; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--line); transition: background .15s; pointer-events: none; }
@@ -176,7 +168,21 @@ input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-
 .tag.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .tag.warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .warn { color: var(--warn); font-size: 12px; }
-select { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; margin: 4px 0 10px; }
+/* Every select draws its own chevron (two gradient halves in --mute), so it
+   matches the theme instead of the toolkit's native look. */
+select {
+  appearance: none; -webkit-appearance: none; font: inherit; color: var(--text); width: 100%; margin: 4px 0 10px;
+  padding: 6px 32px 6px 11px; cursor: pointer; text-overflow: ellipsis;
+  background-color: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
+  transition: border-color .15s, box-shadow .15s;
+}
+select:hover:not(:disabled) { border-color: var(--mute); }
+select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+select:disabled { opacity: .5; cursor: default; }
+select.compact { width: auto; margin: 0; padding-top: 3px; padding-bottom: 3px; }
+select option { background: var(--panel); color: var(--text); }
 .head .more { font-size: 18px; line-height: 1; padding: 4px 12px; flex: none; }
 /* A prefix's name and its ⋯ share a line, the ⋯ at the right whatever the
    width; the meta wraps below them. */
@@ -290,6 +296,12 @@ const S = "github.com/jing2uo/cellar/internal/gui.Service.";
 const call = (m, ...a) => Call.ByName(S + m, ...a);
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// tilde shows a host path under the user's home as ~/..., for display
+// only: what goes back to the backend stays the full path.
+const tilde = (p) => {
+  const h = env.user_home;
+  return h && (p === h || String(p ?? "").startsWith(h + "/")) ? "~" + p.slice(h.length) : p;
+};
 const stateText = (state) => ({
   applied: t("已就绪"), changed: t("配置已改"), new: t("待应用"), error: t("错误"),
 }[state]);
@@ -717,7 +729,7 @@ const importSection = (kind, title, note, rows, empty) => `<section><div class="
       <div class="rlist">${rows.map((b) => `
       <div class="rrow"><div class="grow"><b>${esc(b.name)}</b>
         ${b.imported ? `<span class="tag">${t("已导入为 {0}", esc(b.prefix))}</span>` : ""} ${b.runner ? `<span class="tag">${esc(b.runner)}</span>` : ""}
-        <div class="sub">${(b.apps || []).length ? esc(b.apps.join(t("、"))) : t("没有登记的程序")} · ${esc(b.dir)}</div>
+        <div class="sub">${(b.apps || []).length ? esc(b.apps.join(t("、"))) : t("没有登记的程序")} · ${esc(tilde(b.dir))}</div>
         ${b.error ? `<div class="warn">⚠ ${esc(b.error)}</div>` : ""}</div>
         ${b.imported ? `<button data-open="${esc(b.prefix)}">${t("查看")}</button>`
           : `<button data-import="${kind}" data-dir="${esc(b.dir)}" class="primary" ${b.error ? "disabled" : ""}>${t("导入")}</button>`}</div>`).join("")
@@ -911,7 +923,7 @@ async function renderRunners() {
       <div class="rrow"><div class="grow"><b>${esc(t(r.name))}</b> ${r.default ? `<span class="tag rec">${t("默认")}</span>` : ""}
         <span class="tag">${r.source === "system" ? t("系统") : t("已下载")}</span> <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
         ${(env.follow || []).some((f) => f.used && f.target === r.name) ? `<span class="tag ok" title="${esc(t("有 prefix 写的是源名，用的就是这个最新版本"))}">${t("跟随最新")}</span>` : ""}
-        <div class="sub">${esc(r.version)} · ${esc(r.dir)}</div>
+        <div class="sub">${esc(r.version)} · ${esc(tilde(r.dir))}</div>
         ${(r.problems || []).map((x) => `<div class="warn">⚠ ${esc(x)}</div>`).join("")}</div>
         ${r.source === "system" ? "" : runnerUsers(r).length
           ? `<button disabled title="${esc(t("{0} 在用，先给它们换一个 runner", runnerUsers(r).join(t("、"))))}">${t("删除")}</button>`
@@ -981,7 +993,7 @@ async function renderGeneral() {
   const rows = [
     [t("版本"), a.version, ` · <a href="#" id="repo">${REPO.replace("https://", "")}</a>`],
     [t("安装方式"), a.install === "flatpak" ? "Flatpak" : t("宿主安装")],
-    [t("数据目录"), a.home, ` <button id="homedir">${t("打开")}</button>`],
+    [t("数据目录"), tilde(a.home), ` <button id="homedir">${t("打开")}</button>`],
     [t("默认 runner"), env.default_runner ? t("{0}（{1}）", env.default_runner, rt ? rt.version : "?") : t("没有")],
     [t("系统"), a.os], ...(a.runtime ? [[t("Flatpak 运行时"), a.runtime]] : []), [t("内核"), `${a.kernel} · ${a.arch}`],
     [t("桌面"), a.desktop], [t("区域"), a.locale], ["Go", a.go],
@@ -1262,7 +1274,7 @@ function localeLabel(id) {
 // picker beside the English set.
 const fontField = (sets, core, globalCore) => `<div class="fsets">${env.font_sets.map((f) =>
   `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("查找字体…")}</small></span></label>`).join("")}</div>`;
-const coreSelect = (core, globalCore) => `<select id="corefonts" style="width:auto;margin:0 0 0 8px;padding:1px 6px">
+const coreSelect = (core, globalCore) => `<select id="corefonts" class="compact" style="margin-left:8px">
     <option value="" ${!core ? "selected" : ""}>${t("跟随全局（{0}）", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))}</option>
     <option value="microsoft" ${core === "microsoft" ? "selected" : ""}>${t("微软核心字体")}</option>
     <option value="liberation" ${core === "liberation" ? "selected" : ""}>Liberation</option></select>`;
@@ -1406,7 +1418,7 @@ function sizeField(cur, ds) {
   const def = ds.sizes.includes("1920x1080") ? "1920x1080" : ds.screen || ds.sizes[ds.sizes.length - 1];
   const custom = !!cur && !ds.sizes.includes(cur);
   const pick = custom ? "custom" : cur || def;
-  return `<select id="vdsize" style="width:auto;margin:0">${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t("（屏幕大小）") : ""}</option>`).join("")}
+  return `<select id="vdsize" class="compact">${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t("（屏幕大小）") : ""}</option>`).join("")}
       <option value="custom" ${custom ? "selected" : ""}>${t("自定义")}</option></select>
     <input id="vdres" placeholder="1600x1000" value="${esc(custom ? cur : "")}" style="width:120px;margin:0" ${custom ? "" : "hidden"}>`;
 }
@@ -1616,7 +1628,7 @@ async function install(name) {
   try { path = await call("PickInstaller"); } catch (e) { return; }
   if (!path) return;
   try { await call("RunInstaller", name, path); } catch (e) { fail(e); return; }
-  $("#task").innerHTML = `<div class="task"><b>${t("程序已启动")}</b><div class="meta">${esc(path)}<br>${t("安装完成后，点“添加应用”选择主程序。")}</div></div>`;
+  $("#task").innerHTML = `<div class="task"><b>${t("程序已启动")}</b><div class="meta">${esc(tilde(path))}<br>${t("安装完成后，点“添加应用”选择主程序。")}</div></div>`;
   setTimeout(() => showRuns(name), 3000);
 }
 
