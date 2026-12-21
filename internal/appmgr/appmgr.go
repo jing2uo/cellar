@@ -408,8 +408,15 @@ func RenamePrefix(cellarBin string, p *store.Prefix, name string) (*store.Prefix
 		}
 	}
 	pr := prefs.Load()
+	moved := false
 	if i := slices.Index(pr.UI.Order, p.Name); i >= 0 {
-		pr.UI.Order[i] = name
+		pr.UI.Order[i], moved = name, true
+	}
+	if ids, ok := pr.UI.AppOrder[p.Name]; ok {
+		delete(pr.UI.AppOrder, p.Name)
+		pr.UI.AppOrder[name], moved = ids, true
+	}
+	if moved {
 		prefs.Save(pr)
 	}
 	// The launchers last: a failure there leaves the prefix renamed, the

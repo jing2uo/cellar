@@ -101,6 +101,35 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .app .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .app .btns button { flex: 1 1 auto; white-space: nowrap; }
 .app code { color: var(--mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The list view: one row an app, the card's parts side by side, the icon
+   first and the menu last; the program's path follows the name and takes what room is left,
+   short of the buttons. */
+.apps.list { grid-template-columns: 1fr; gap: 6px; }
+.apps.list .app { flex-direction: row; align-items: center; gap: 14px; padding: 9px 12px 9px 14px; }
+.apps.list .app .top { display: contents; }
+.apps.list .app img { order: 0; width: 36px; height: 36px; }
+.apps.list .app .noico { order: 0; }
+.apps.list .app .top b { order: 1; flex: 0 1 auto; max-width: 35%; -webkit-line-clamp: 1; overflow-wrap: normal; white-space: nowrap; text-overflow: ellipsis; display: block; }
+.apps.list .app code { order: 2; flex: 1 1 0; min-width: 0; font-size: 12px; margin-right: 32px; }
+.apps.list .app .btns { order: 3; margin-top: 0; flex: none; }
+.apps.list .app .btns button { min-width: 72px; }
+.apps.list .app .dots { order: 4; }
+.apps.list .app:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.app .noico { display: none; }
+.apps.list .app .noico { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 8px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: 15px; }
+/* Dragging an app: it follows the pointer, a dashed slot marks where it
+   lands, the others slide aside. */
+.app.dragging { position: fixed; z-index: 50; pointer-events: none; background: var(--panel); margin: 0;
+  border-color: var(--accent); box-shadow: 0 10px 28px rgba(0,0,0,.28); transform: scale(1.03) rotate(-1deg); }
+.app.slot { border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
+.app.shift { transition: transform .15s ease; }
+/* The cards/list switch: two icon buttons joined. */
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+.seg button { border: none; border-radius: 0; padding: 6px 9px; line-height: 0; color: var(--mute); background: var(--panel); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--accent-soft); color: var(--accent); }
 .badge { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; }
 .s-applied, .item small.s-applied { color: var(--ok); } .s-changed, .s-new, .item small.s-changed, .item small.s-new { color: var(--warn); } .s-error, .item small.s-error { color: var(--err); }
 .changes { font-family: var(--mono); font-size: 12px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
@@ -475,6 +504,60 @@ function dragItem(el, ev) {
   addEventListener("pointercancel", up);
 }
 
+// dragApp reorders a prefix's apps by dragging a card or row, as dragItem
+// does the sidebar, in two dimensions for the cards. The buttons on it
+// stay buttons.
+function dragApp(p, el, ev) {
+  if (ev.button !== 0 || ev.target.closest("button")) return;
+  const box = $("#apps"), x0 = ev.clientX, y0 = ev.clientY;
+  let slot = null, dx = 0, dy = 0;
+  const lift = () => {
+    const r = el.getBoundingClientRect();
+    dx = x0 - r.left; dy = y0 - r.top;
+    slot = document.createElement("div");
+    slot.className = "app slot"; slot.style.height = r.height + "px";
+    box.insertBefore(slot, el);
+    Object.assign(el.style, { width: r.width + "px", height: r.height + "px", left: r.left + "px", top: r.top + "px" });
+    el.classList.add("dragging");
+  };
+  // place puts the slot before the first app the pointer is before: on an
+  // earlier row, or on its row left of its middle.
+  const place = (x, y) => {
+    const apps = [...box.querySelectorAll(".app[data-id]:not(.dragging)")];
+    const after = apps.find((a) => { const r = a.getBoundingClientRect();
+      return y < r.top || (y < r.bottom && x < r.left + r.width / 2); }) || null;
+    if (after === slot.nextElementSibling) return;
+    const before = new Map(apps.map((a) => { const r = a.getBoundingClientRect(); return [a, [r.left, r.top]]; }));
+    box.insertBefore(slot, after);
+    for (const [a, [l, t]] of before) {
+      const r = a.getBoundingClientRect(), mx = l - r.left, my = t - r.top; if (!mx && !my) continue;
+      a.classList.remove("shift"); a.style.transform = `translate(${mx}px, ${my}px)`;
+      void a.offsetWidth; a.classList.add("shift"); a.style.transform = "";
+    }
+  };
+  const move = (e) => {
+    if (!slot) { if (Math.hypot(e.clientX - x0, e.clientY - y0) < 5) return; lift(); }
+    el.style.left = e.clientX - dx + "px"; el.style.top = e.clientY - dy + "px";
+    place(e.clientX, e.clientY);
+  };
+  const up = async () => {
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up);
+    removeEventListener("pointercancel", up);
+    if (!slot) return;
+    box.replaceChild(el, slot);
+    el.classList.remove("dragging"); el.removeAttribute("style");
+    box.querySelectorAll(".shift").forEach((a) => a.classList.remove("shift"));
+    const ids = [...box.querySelectorAll(".app[data-id]")].map((a) => a.dataset.id);
+    if (ids.join("\0") === p.apps.map((a) => a.id).join("\0")) return;
+    p.apps.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    try { await call("SetAppOrder", p.name, ids); } catch (e) { fail(e); }
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  addEventListener("pointercancel", up);
+}
+
 const noWine = () => env.runners.length ? "" : `<div class="banner"><div><b>${t("没有找到 Wine")}</b><div class="meta">${env.flatpak
   ? t("可以从 Flathub 安装 Wine：flatpak install flathub org.winehq.Wine//stable-26.08，或在这里下载一个。") : t("没有安装 Wine。可以装发行版的包，或在这里下载一个。")}</div></div>
   <button class="primary" id="getwine">${t("下载推荐的 Wine")}</button></div>`;
@@ -504,15 +587,14 @@ async function renderMain() {
         <button id="pmenu" class="more" title="${t("更多操作")}">⋯</button></div>
         <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
           ${pkg && p.package.running ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
-          ${pkg ? `<span title="${esc(p.package.data)}">${t("FlatPark 应用 {0}", esc(p.package.id))}</span>` : ""}
           <span ${p.runner_target ? `title="${esc(t("始终用这个源最新的版本，现为 {0}", p.runner_target))}"` : ""}>${t("runner：{0}", esc(p.runner || (pkg ? t("应用自带") : "")))}${p.runner_target ? t("（始终最新）") : ""}</span>
           ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("下载到应用自己的 runner 目录，应用下次启动时使用") : t("下载新版本，prefix 下次启动时使用"))}">${t("更新到 {0}", esc(p.runner_update))}</button>` : ""}<span>${t("区域：{0}", p.locale ? esc(localeName(p.locale)) : t("未设置"))}</span>
           ${(p.font_sets || []).length ? `<span>${t("字体：{0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
             ? t("{0}（{1}）", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(t("、"))))}</span>` : ""}</div></div>
     </div>
     ${noWine()}${p.error ? `<section><div class="err">${esc(p.error)}</div></section>` : ""}
-    <section><div class="sechead"><h2>${t("应用")}</h2><div class="actions"><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("进程管理")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("运行程序")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("添加应用")}</button></div></div><div class="apps">${p.apps.map((a) => `
-      <div class="app"><div class="top">${a.icon ? `<img src="${a.icon}">` : ""}<b title="${esc(a.name)}">${esc(a.name)}</b>
+    <section><div class="sechead"><h2>${t("应用")}</h2><div class="actions"><div class="seg" id="appview"><button data-view="" class="${env.app_view ? "" : "on"}" title="${t("卡片")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button data-view="list" class="${env.app_view ? "on" : ""}" title="${t("列表")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button></div><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("进程管理")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("运行程序")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("添加应用")}</button></div></div><div class="apps ${env.app_view === "list" ? "list" : ""}" id="apps">${p.apps.map((a) => `
+      <div class="app" data-id="${esc(a.id)}"><div class="top">${a.icon ? `<img src="${a.icon}" draggable="false">` : `<span class="noico">${esc([...a.name][0] || "?")}</span>`}<b title="${esc(a.name)}">${esc(a.name)}</b>
         <button class="dots" data-appmenu="${esc(a.id)}" title="${t("更多操作")}">⋯</button></div>
       <code title="${esc(a.exe)}">${esc(a.exe)}</code>
       <div class="btns">${pkg ? `<span class="meta" title="${esc(t("它在应用自己的沙箱里运行，有自己的权限"))}">${t("从应用菜单启动")}</span>`
@@ -526,6 +608,14 @@ async function renderMain() {
     $("#ctx").style.left = Math.max(8, r.right - $("#ctx").offsetWidth) + "px";
   };
   $("#procs").onclick = () => procs(p.name);
+  document.querySelectorAll("#appview [data-view]").forEach((b) => b.onclick = async () => {
+    const v = b.dataset.view; if (v === (env.app_view || "")) return;
+    env.app_view = v;
+    $("#apps").classList.toggle("list", v === "list");
+    document.querySelectorAll("#appview [data-view]").forEach((x) => x.classList.toggle("on", x === b));
+    try { await call("SetAppView", v); } catch (e) { fail(e); }
+  });
+  document.querySelectorAll("#apps .app").forEach((el) => el.onpointerdown = (ev) => dragApp(p, el, ev));
   const rupd = $("#rupd");
   if (rupd) rupd.onclick = async () => {
     rupd.disabled = true;
@@ -587,7 +677,7 @@ function renderPkgPage(p) {
     : k.state === "not_launched" ? [t("还没启动过"), t("先从应用菜单启动一次，之后才能在这里管理它。")]
     : [t("无法读取这个应用"), `<span class="err">${esc(k.error)}</span>`];
   $("#main").innerHTML = `<div class="head"><div class="grow"><div class="titlerow"><h1 class="withico">${pkgIcon(p)}${esc(p.label)}</h1></div>
-      <div class="meta"><span>${t("FlatPark 应用 {0}", esc(k.id))}</span>${k.install ? `<span>${k.install === "user" ? t("用户安装") : t("系统安装")}</span>` : ""}</div></div></div>
+      ${k.install ? `<div class="meta"><span>${k.install === "user" ? t("用户安装") : t("系统安装")}</span></div>` : ""}</div></div>
     <section><b>${title}</b><div class="meta">${note}</div>
       ${k.state === "orphan" ? `<div class="actions" style="margin-top:12px"><button id="odir">${t("打开目录")}</button><button id="orm">${t("删除数据")}</button></div>` : ""}</section>`;
   if (k.state !== "orphan") return;
