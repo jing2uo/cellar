@@ -106,6 +106,44 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .changes { font-family: var(--mono); font-size: 12px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
 .changes li { padding: 3px 0; border-bottom: 1px dashed var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .op { display: inline-block; width: 56px; font-weight: 600; }
+.diff { max-height: none; } .diff li { border: none; padding: 1px 0; } .diff .dtable { color: var(--mute); padding-top: 6px; }
+.dop { display: inline-block; width: 18px; font-weight: 600; }
+/* The advanced settings keep one size on both tabs: the switches scroll
+   inside it, the text fills it. */
+#adv { height: min(62vh, 560px); overflow: auto; }
+#adv textarea { height: 100%; margin: 0; resize: none; }
+/* The switches: a list of rows, name and note on the left, the control
+   on the right; an off/on switch makes its whole row clickable. */
+.twlist { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.twrow { display: flex; align-items: center; gap: 24px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.twrow:last-child { border-bottom: none; }
+label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
+.twtext { flex: 1; min-width: 0; }
+.twname { font-weight: 500; }
+.twnote { color: var(--mute); font-size: 12px; line-height: 1.5; margin-top: 2px; }
+.twnote .aside { color: var(--warn); }
+.twctl { flex: none; }
+.twctl select {
+  appearance: none; -webkit-appearance: none; width: 168px; margin: 0; padding: 5px 30px 5px 11px; cursor: pointer;
+  background-color: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 52%, calc(100% - 11px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
+  transition: border-color .15s, box-shadow .15s;
+}
+.twctl select:hover { border-color: var(--mute); }
+.twctl select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.switch { position: relative; display: block; width: 38px; height: 22px; }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--line); transition: background .15s; pointer-events: none; }
+.switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
+.switch input:checked + span { background: var(--accent); }
+.switch input:checked + span::after { transform: translateX(16px); }
+.switch input:indeterminate + span { background: var(--warn); }
+.switch input:indeterminate + span::after { transform: translateX(8px); }
+.switch input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
+.diffbox { margin-top: 18px; }
+.diffbox .changes { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 8px 12px; }
 .op-set, .op-link, .op-map, .op-init, .op-addons, .op-download { color: var(--ok); } .op-delete, .op-unlink, .op-unmap { color: var(--err); } .op-update { color: var(--warn); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 td { white-space: nowrap; padding: 6px 4px; border-bottom: 1px solid var(--line); }
@@ -556,7 +594,7 @@ function prefixMenu(name) {
     }, "danger"]];
   return [
     [t("设置"), () => settings(name)], [t("打开数据目录"), () => call("OpenPrefixDir", name).catch(fail)],
-    [t("编辑 cellar.toml"), () => edit(name)], [t("依赖"), () => deps(name)], null,
+    [t("高级配置"), () => advanced(name)], [t("依赖"), () => deps(name)], null,
     [t("Wine 设置"), tool("winecfg")], [t("控制面板"), tool("control")], [t("注册表"), tool("regedit")], [t("文件管理器"), tool("explorer")],
     [t("命令行"), tool("wineconsole")], [t("任务管理器"), tool("taskmgr")], [t("内置程序"), () => runExe(name)], null,
     [t("结束所有进程"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
@@ -1026,16 +1064,98 @@ async function launch(name, app, b) {
 
 function dialog(html, wire) { const d = $("#dlg"); d.innerHTML = html; wire(d); d.showModal(); }
 
-async function edit(name) {
-  const text = await call("ReadConfig", name);
-  dialog(`<b>${t("编辑 {0}/cellar.toml", esc(label(name)))}</b><textarea id="cfg" spellcheck="false">${esc(text)}</textarea>
+// advanced is the advanced settings: switches for what winecfg has no
+// control for, and the cellar.toml they write. Both tabs edit one text,
+// unsaved until "save and apply"; the diff under the switches shows what
+// they changed in the file.
+let tweakList;
+async function advanced(name) {
+  let orig, tab = "switches";
+  try { [orig, tweakList] = await Promise.all([call("ReadConfig", name), tweakList || call("Tweaks")]); } catch (e) { fail(e); return; }
+  let text = orig, state = {};
+  dialog(`<b>${t("{0} 高级配置", esc(label(name)))}</b>
+    <div class="tabs"><button data-adv="switches">${t("开关")}</button><button data-adv="toml">cellar.toml</button></div>
+    <div id="adv"></div>
     <div id="cfgerr" class="err"></div><div class="row"><button id="c">${t("取消")}</button><button id="s" class="primary">${t("保存并应用")}</button></div>`, (d) => {
+    const body = d.querySelector("#adv"), err = d.querySelector("#cfgerr");
+    const readArea = () => { if (tab === "toml") text = body.querySelector("#cfg").value; };
+    const render = () => {
+      d.querySelectorAll("[data-adv]").forEach((b) => b.classList.toggle("on", b.dataset.adv === tab));
+      if (tab === "toml") {
+        body.innerHTML = `<textarea id="cfg" spellcheck="false">${esc(text)}</textarea>`;
+        return;
+      }
+      body.innerHTML = `<div class="twlist">${tweakList.map(tweakRow(state)).join("")}</div>${diffView(orig, text)}`;
+      body.querySelectorAll("input[data-tw]").forEach((b) => { b.indeterminate = state[b.dataset.tw] === ""; });
+      body.querySelectorAll("[data-tw]").forEach((el) => el.onchange = async () => {
+        const choice = el.type === "checkbox" ? (el.checked ? "on" : "off") : el.value;
+        err.textContent = "";
+        try { text = await call("SetTweak", text, el.dataset.tw, choice); state = await call("TweakState", text); }
+        catch (e) { err.textContent = e.message || e; }
+        render();
+      });
+    };
+    const show = async (to) => {
+      readArea();
+      err.textContent = "";
+      if (to === "switches") {
+        try { state = await call("TweakState", text); }
+        catch (e) { err.textContent = t("cellar.toml 有错，改好才能用开关：{0}", e.message || e); to = "toml"; }
+      }
+      tab = to; render();
+    };
+    d.querySelectorAll("[data-adv]").forEach((b) => b.onclick = () => { if (b.dataset.adv !== tab) show(b.dataset.adv); });
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#s").onclick = async () => {
-      try { await call("SaveConfig", name, d.querySelector("#cfg").value); d.close(); await applyNow(name); }
-      catch (e) { d.querySelector("#cfgerr").textContent = e.message || e; }
+      readArea();
+      try { await call("SaveConfig", name, text); d.close(); await applyNow(name); }
+      catch (e) { err.textContent = e.message || e; }
     };
+    show("switches");
   });
+}
+
+// tweakRow is one switch: a checkbox for off/on, else a choice. A switch
+// whose values match no choice (written by hand) shows as such and is left
+// alone until changed.
+const tweakRow = (state) => (tw) => {
+  const cur = state[tw.id];
+  const text = `<div class="twtext"><div class="twname">${esc(t(tw.name))}</div>
+    <div class="twnote">${cur === "" ? `<span class="aside">${t("自定义（见 cellar.toml）")}</span> · ` : ""}${esc(t(tw.note))}</div></div>`;
+  if (tw.choices.length === 2 && tw.choices[0].id === "off")
+    return `<label class="twrow">${text}<div class="twctl"><span class="switch"><input type="checkbox" data-tw="${tw.id}" ${cur === "on" ? "checked" : ""}><span></span></span></div></label>`;
+  return `<div class="twrow">${text}<div class="twctl"><select data-tw="${tw.id}" aria-label="${esc(t(tw.name))}">${cur === "" ? `<option value="" selected disabled>${t("自定义")}</option>` : ""}${tw.choices.map((c) =>
+    `<option value="${c.id}" ${cur === c.id ? "selected" : ""}>${esc(t(c.name))}</option>`).join("")}</select></div></div>`;
+};
+
+// lineDiff lists the lines b adds to a ("+") and drops from it ("-"), each
+// with the [table] it sits in.
+function lineDiff(a, b) {
+  const x = a.split("\n"), y = b.split("\n"), n = x.length, m = y.length;
+  const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const tables = (ls) => { let cur = ""; return ls.map((l) => (cur = /^\s*\[/.test(l) ? l.trim() : cur)); };
+  const tx = tables(x), ty = tables(y), out = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) { i++; j++; }
+    else if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) { out.push(["+", y[j], ty[j]]); j++; }
+    else { out.push(["-", x[i], tx[i]]); i++; }
+  }
+  return out.filter(([, l]) => l.trim() !== "");
+}
+
+function diffView(a, b) {
+  const d = lineDiff(a, b);
+  if (!d.length) return `<div class="diffbox"><div class="rgroup">${t("对 cellar.toml 的修改")}</div><div class="meta">${t("cellar.toml 没有修改")}</div></div>`;
+  let table = null;
+  const rows = d.map(([op, line, tbl]) => {
+    const head = tbl !== table && tbl !== line.trim() && tbl ? `<li class="dtable">${esc(tbl)}</li>` : "";
+    table = tbl;
+    return `${head}<li><span class="dop op-${op === "+" ? "set" : "delete"}">${op}</span>${esc(line)}</li>`;
+  }).join("");
+  return `<div class="diffbox"><div class="rgroup">${t("对 cellar.toml 的修改")}</div><ul class="changes diff">${rows}</ul></div>`;
 }
 
 // showLog shows a run's Wine output. A clean run often has none: Wine

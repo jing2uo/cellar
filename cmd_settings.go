@@ -558,8 +558,8 @@ func or(s, def string) string {
 }
 
 // cmdEdit edits cellar.toml in $VISUAL or $EDITOR and applies it: the
-// GUI's "Edit cellar.toml". A file that does not load is not saved; the
-// editor opens again on it.
+// cellar.toml tab of the GUI's advanced settings. A file that does not load
+// is not saved; the editor opens again on it.
 func cmdEdit(args []string) error {
 	fs := flag.NewFlagSet("edit", flag.ContinueOnError)
 	noApply := fs.Bool("no-apply", false, "only write cellar.toml")
@@ -620,7 +620,7 @@ func cmdEdit(args []string) error {
 	return err
 }
 
-// editFrom is `edit --from`: the GUI's "Edit cellar.toml" saved, without
+// editFrom is `edit --from`: the GUI's advanced settings saved, without
 // an editor. As in the editor, a file that does not load (or changes a
 // package's runner) is not saved; saved, it applies.
 func editFrom(p *store.Prefix, path string, noApply bool) error {
