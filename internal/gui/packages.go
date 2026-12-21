@@ -121,7 +121,13 @@ func (s *Service) packageRows() []PrefixRow {
 				r.FontSets = []string{}
 			}
 			for _, a := range row.AppRows {
-				r.Apps = append(r.Apps, AppRow{ID: a.ID, Name: a.Name, Exe: a.Exe, Args: winapp.JoinArgs(a.Args), Icon: packages.DataURL(a.Icon)})
+				// The package's apps rarely carry an icon of their own: the
+				// package's icon stands in.
+				ico := packages.DataURL(a.Icon)
+				if ico == "" {
+					ico = pk.Icon
+				}
+				r.Apps = append(r.Apps, AppRow{ID: a.ID, Name: a.Name, Exe: a.Exe, Args: winapp.JoinArgs(a.Args), Icon: ico})
 			}
 		}(&rows[i])
 	}
