@@ -26,6 +26,7 @@ import (
 	"github.com/jing2uo/cellar/internal/launch"
 	"github.com/jing2uo/cellar/internal/runner"
 	"github.com/jing2uo/cellar/internal/store"
+	"github.com/jing2uo/cellar/internal/tools"
 )
 
 type Change struct {
@@ -1016,6 +1017,30 @@ func (pl *Plan) winetricks(verb string, log func(string)) error {
 	}
 	env["WINE"], env["WINESERVER"] = pl.r.Wine, pl.r.Wineserver
 	env["WINETRICKS_LATEST_VERSION_CHECK"] = "disabled"
+	// The tools cellar carries (cabextract, 7z) go first on its PATH: a
+	// package's runtime has neither, and a verb that needs one fails.
+	if dir, err := tools.Dir(); dir != "" {
+		env["PATH"] = dir + ":" + winetricksPath(pl.r.Env, env)
+	} else if err != nil {
+		log("  tools: " + err.Error())
+	}
+	// winetricks unsets WINEARCH once it has looked at the prefix, so a
+	// hybrid runner in WoW64 mode (no 32-bit loader here, runner.runnerEnv)
+	// would start a verb's 32-bit installer through its 32-bit unix side,
+	// which fails. Its wine is then a script that sets WINEARCH again;
+	// WINE_BIN is the real binary, whose architecture winetricks reads.
+	arch := pl.r.Env["WINEARCH"]
+	if v, ok := env["WINEARCH"]; ok {
+		arch = v
+	}
+	if arch != "" {
+		wrapper, cleanup, err := wineWrapper(pl.r.Wine, arch)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		env["WINE"], env["WINE_BIN"] = wrapper, pl.r.Wine
+	}
 	cmd := exec.Command(wt, "-q", verb)
 	cmd.Env = pl.r.Environ(pl.p.Pfx, env)
 	// winetricks starts wine itself, past Command: take the prefix, and
@@ -1050,6 +1075,39 @@ func (pl *Plan) winetricks(verb string, log func(string)) error {
 	}
 	return nil
 }
+
+// winetricksPath is the PATH winetricks would get without the tools: the
+// prefix's [env], else the runner's, else cellar's own.
+func winetricksPath(runnerEnv, env map[string]string) string {
+	if v, ok := env["PATH"]; ok {
+		return v
+	}
+	if v, ok := runnerEnv["PATH"]; ok {
+		return v
+	}
+	return os.Getenv("PATH")
+}
+
+// wineWrapper writes a script named wine that runs wine with WINEARCH set,
+// in a directory of its own that cleanup removes.
+func wineWrapper(wine, arch string) (path string, cleanup func(), err error) {
+	dir, err := os.MkdirTemp("", "cellar-wine-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup = func() { os.RemoveAll(dir) }
+	path = filepath.Join(dir, "wine")
+	script := "#!/bin/sh\nWINEARCH=" + shQuote(arch) + "\nexport WINEARCH\nexec " + shQuote(wine) + " \"$@\"\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return path, cleanup, nil
+}
+
+// shQuote quotes s for sh: in single quotes, each quote in it closed,
+// escaped and reopened.
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func appendOnce(xs []string, x string) []string {
 	for _, y := range xs {

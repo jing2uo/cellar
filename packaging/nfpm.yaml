@@ -35,14 +35,12 @@ contents:
     dst: /usr/share/licenses/cellar/LICENSE
     packager: archlinux
 
-# GTK 4 and WebKitGTK 6 for the GUI; 7-Zip and cabextract unpack installers
-# and fonts and serve winetricks. Wine itself is optional: cellar can
-# download a runner.
+# GTK 4 and WebKitGTK 6 for the GUI; cellar carries its own 7-Zip and
+# cabextract (internal/tools). Wine itself is optional: cellar can download
+# a runner.
 depends:
   - libgtk-4-1
   - libwebkitgtk-6.0-4
-  - 7zip
-  - cabextract
 recommends:
   - wine
 
@@ -51,14 +49,10 @@ overrides:
     depends:
       - gtk4
       - webkitgtk6.0
-      - 7zip
-      - cabextract
   archlinux:
     depends:
       - gtk4
       - webkitgtk-6.0
-      - 7zip
-      - cabextract
     recommends:
       - "wine: the system Wine as a runner"
 

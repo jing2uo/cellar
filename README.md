@@ -71,9 +71,9 @@ dependencies when installed with the package manager, and two bare binaries:
 Builds of every commit are in the
 [CI runs](https://github.com/jing2uo/cellar/actions/workflows/build.yml).
 
-The bare binaries need `gtk4` and `webkitgtk-6.0` (GUI only), `7zip`
-(unpacks installers and fonts) and `cabextract` (for winetricks). Package
-names differ between distributions; check yours.
+The bare binaries need `gtk4` and `webkitgtk-6.0` (GUI only). Package names
+differ between distributions; check yours. cellar carries its own 7-Zip
+(unpacks installers and fonts) and cabextract (for winetricks).
 
 ## Usage
 
@@ -146,7 +146,8 @@ in [TRANSLATING.md](TRANSLATING.md).
 
 ## Building
 
-Requires Go (see `go.mod`).
+Requires Go (see `go.mod`), and a C compiler, `curl` and `xz` for the
+embedded tools.
 
 ```sh
 make cli              # dist/cellar-cli: static, no cgo
@@ -162,6 +163,14 @@ GTK 3 loaded at run time), which cellar embeds. A cellar built with a plain
 `go build` has no helper: it builds and runs, but `--dialog` then only sends
 a notification. Building without make, run `make helper` first, for the same
 architecture (`GOARCH=arm64 make helper` before `GOARCH=arm64 go build`).
+
+They also build the tools cellar embeds (`make tools`, `scripts/tools.sh`):
+7-Zip's own static Linux build and a static cabextract compiled from its
+release, both pinned by sha256, into `internal/tools/bin/<arch>`. cellar
+unpacks them on first use into its data directory (`tools/bin`) and puts
+them first on winetricks' PATH; without them it uses the system's.
+cabextract is compiled with the host's compiler, so build it on the
+architecture you build for.
 
 Versions come from the `vX.Y.Z` tags (`scripts/version.sh`): a build after a
 release reports e.g. `0.1.0-3-gabc1234`. To cut a release, run the

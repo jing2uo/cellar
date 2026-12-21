@@ -3,3 +3,5 @@
 /.cache/
 .flatpak-builder/
 /internal/dialog/bin/*/cellar-dialog*
+/internal/tools/bin/*/*
+!/internal/tools/bin/*/README.md

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/jing2uo/cellar/internal/store"
+	"github.com/jing2uo/cellar/internal/tools"
 )
 
 type Runner struct {
@@ -346,16 +347,9 @@ func (r *Runner) Environ(prefix string, env map[string]string) []string {
 	return out
 }
 
-// SevenZip finds 7-Zip: 7zz is 7-Zip's own Linux build, 7z Debian's 7zip
-// or p7zip.
-func SevenZip() (string, error) {
-	for _, n := range []string{"7zz", "7z"} {
-		if p, err := exec.LookPath(n); err == nil {
-			return p, nil
-		}
-	}
-	return "", errors.New("7-Zip not found: install 7zip (7zz) or p7zip (7z)")
-}
+// SevenZip finds 7-Zip: the one cellar carries (internal/tools), else the
+// system's.
+func SevenZip() (string, error) { return tools.Path(tools.SevenZip) }
 
 const winetricksURL = "https://raw.githubusercontent.com/Winetricks/winetricks/master/src/winetricks"
 
