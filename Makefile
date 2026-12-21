@@ -20,7 +20,7 @@ PODMAN_RUN = podman run --rm --user "$$(id -u):$$(id -g)" \
 	-e GOMODCACHE=/go/pkg/mod -e GOCACHE=/go/cache -e HOME=/tmp \
 	$(IMAGE)
 
-.PHONY: cli gui helper image test clean flatpak swap
+.PHONY: cli gui helper tools image test clean flatpak swap
 
 FLATPAK_ID := org.flatpark.Cellar
 MANIFEST   := packaging/flatpak/$(FLATPAK_ID).yml
@@ -48,13 +48,23 @@ helper:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(HELPER:.gz=) ./internal/dialog/gtkdialog
 	gzip -9 -n -f $(HELPER:.gz=)
 
-cli: helper
+# 7-Zip and cabextract, which cellar embeds (internal/tools): pinned
+# downloads, cabextract compiled statically with the host's cc. Rebuilt when
+# scripts/tools.sh (the pins) changes.
+TOOLS := internal/tools/bin/$(HELPER_ARCH)/7zz.gz
+
+tools: $(TOOLS)
+
+$(TOOLS): scripts/tools.sh
+	scripts/tools.sh $(HELPER_ARCH)
+
+cli: helper tools
 	CGO_ENABLED=0 go build -tags nogui -trimpath -ldflags="$(LDFLAGS)" -o dist/cellar-cli .
 
 image:
 	podman build -t $(IMAGE) -f scripts/Containerfile scripts
 
-gui: helper | .cache/go-build
+gui: helper tools | .cache/go-build
 	$(PODMAN_RUN) go build -tags production -trimpath -ldflags="$(LDFLAGS)" -o dist/cellar .
 
 .cache/go-build:

@@ -28,7 +28,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates git make gcc libc6-dev pkg-config \
+            ca-certificates git make gcc libc6-dev pkg-config curl xz-utils \
             libgtk-4-dev libwebkitgtk-6.0-dev
 
       - uses: actions/checkout@v7
@@ -45,6 +45,14 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           echo "VERSION=${VERSION:-$(scripts/version.sh)}" >> "$GITHUB_ENV"
+
+      # 7-Zip and cabextract, embedded by both builds (internal/tools):
+      # before the tests, which run them.
+      - name: Embedded tools
+        run: |
+          make tools
+          test -s internal/tools/bin/amd64/7zz.gz
+          test -s internal/tools/bin/amd64/cabextract.gz
 
       - name: Test
         run: make test

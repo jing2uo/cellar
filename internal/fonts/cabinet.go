@@ -12,12 +12,14 @@ import (
 	"strings"
 
 	"github.com/jing2uo/cellar/internal/runner"
+	"github.com/jing2uo/cellar/internal/tools"
 )
 
 // downloadCabinet fetches a self-extracting cabinet (Microsoft's core
 // fonts come as these), checks it against sum, unpacks it with cabextract
-// (7z if that is missing) and puts the members it wants (member -> library
-// path; names in any case) into the library.
+// (7z if that is missing; cellar carries both, internal/tools) and puts the
+// members it wants (member -> library path; names in any case) into the
+// library.
 func downloadCabinet(url, sum string, want map[string]string) error {
 	name := filepath.Base(url)
 	if err := os.MkdirAll(LibraryDir(), 0o755); err != nil {
@@ -54,7 +56,7 @@ func downloadCabinet(url, sum string, want map[string]string) error {
 	}
 	dir := filepath.Join(tmp, "x")
 	var cmd *exec.Cmd
-	if p, err := exec.LookPath("cabextract"); err == nil {
+	if p, err := tools.Path(tools.Cabextract); err == nil {
 		cmd = exec.Command(p, "-q", "-d", dir, exe)
 	} else if p, err := runner.SevenZip(); err == nil {
 		cmd = exec.Command(p, "e", "-y", "-o"+dir, exe)
