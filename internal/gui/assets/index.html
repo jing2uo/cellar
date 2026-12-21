@@ -33,13 +33,16 @@ body {
 }
 aside { width: 240px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* The brand row and the bar over the content are the window's title bar
-   (titlebar.go hides GTK's): both 46px high, as a GNOME header bar is, and
-   they drag the window (--wails-draggable). */
-.brand { height: 46px; flex: none; padding: 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
+   (titlebar.go hides GTK's): both 52px high, a little over a GNOME header
+   bar, so the brand does not sit tight under the window's top edge; they
+   drag the window (--wails-draggable). */
+.brand { height: 52px; flex: none; padding: 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
 .brand img { width: 24px; height: 24px; }
 .list { flex: 1; overflow: auto; padding: 4px 8px; }
 .group { color: var(--mute); font-size: 12px; padding: 12px 10px 4px; }
 .group.gh { display: flex; align-items: center; justify-content: space-between; padding: 14px 4px 6px 10px; font-size: 14px; font-weight: 600; color: var(--text); }
+/* The brand row's own bottom half spaces the first heading off it. */
+.list > .group.gh:first-child { padding-top: 0; margin-top: -4px; }
 .group.gh .ico { width: 18px; height: 18px; }
 .gadd { border: none; background: none; padding: 3px; border-radius: 6px; color: var(--mute); display: flex; line-height: 0; }
 .gadd:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -59,7 +62,7 @@ button.withico { gap: 6px; }
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* The bar over the content: flat until the page scrolls under it, then a
    line, and the page's name once its heading has gone. */
-.topbar { height: 46px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
+.topbar { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
   padding: 0 48px; border-bottom: 1px solid transparent; transition: border-color .15s; }
 .topbar.scrolled { border-bottom-color: var(--line); }
 .top-title { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13.5px; font-weight: 650; white-space: nowrap;
@@ -304,6 +307,9 @@ h1 .emo { width: 26px; height: 26px; font-size: 22px; }
 .icons button img { width: 20px; height: 20px; object-fit: contain; }
 .icons button.on { border-color: var(--accent); background: var(--accent-soft); }
 .icons input { width: 64px; text-align: center; }
+.icons button[hidden] { display: none; }
+.icpick .tabs { margin: 0 0 6px; flex-wrap: wrap; }
+.icpick .tabs button { padding: 4px 10px; }
 .s-run, .item small.s-run { color: var(--ok); }
 .badge.s-run { font-weight: 600; }
 </style>
@@ -439,7 +445,15 @@ const pkgIcon = (p) => p.package.icon ? `<img class="ico" src="${p.package.icon}
 // A prefix's own icon (prefs [ui] icons): an emoji, or app:<id> for one of
 // its apps' icons. Unset, or the app gone or without an icon: the default.
 const PREFIX_EMOJI = "🍷";
-const EMOJIS = ["🍷", "🍇", "🥂", "🍾", "🪟", "🎮", "🕹️", "💼", "📈", "📊", "💬", "🎵", "🎬", "🎨", "📷", "📚", "✏️", "🧪", "🛠️", "🌐", "🗂️", "🧩"];
+// The icon picker's tabs: key, label, emojis.
+const EMOJI_GROUPS = [
+  ["general", () => t("General"), ["🍷", "🚀", "💎", "🔥", "🌸", "🍀", "🌈", "🦊", "🐧", "🌟", "🍄", "🌵", "🐼", "🦄", "🌊"]],
+  ["games", () => t("Games"), ["🎮", "🕹️", "👾", "🎲", "🏆", "⚔️", "🐉", "🎯", "🛡️", "👻", "🤖"]],
+  ["work", () => t("Work"), ["💼", "📈", "📊", "📚", "✏️", "🗂️", "📝", "📅", "💰", "🪙", "🏦"]],
+  ["media", () => t("Media"), ["🎵", "🎧", "🎹", "🎸", "🎬", "🎞️", "📷", "🥁", "🎨", "🖌️", "🖼️"]],
+  ["tools", () => t("Tools"), ["🪟", "💻", "🖥️", "🌐", "💬", "🛠️", "⚙️", "🧰", "📦", "🧲", "🧩"]],
+];
+const EMOJIS = [...new Set([PREFIX_EMOJI, ...EMOJI_GROUPS.flatMap((g) => g[2])])];
 function prefixIcon(p) {
   const ic = p.icon || "";
   if (ic.startsWith("app:")) {
@@ -462,8 +476,12 @@ function renderList() {
   document.querySelectorAll(".item[data-n]").forEach((el) => {
     el.onclick = () => { if (dragged) return; sel = el.dataset.n; renderList(); renderMain(); };
     el.onpointerdown = (ev) => dragItem(el, ev);
+    el.oncontextmenu = (ev) => listMenu(ev, el.dataset.n);
   });
-  document.querySelectorAll(".item[data-pkg]").forEach((el) => el.onclick = () => { sel = el.dataset.pkg; renderList(); renderMain(); });
+  document.querySelectorAll(".item[data-pkg]").forEach((el) => {
+    el.onclick = () => { sel = el.dataset.pkg; renderList(); renderMain(); };
+    el.oncontextmenu = (ev) => listMenu(ev, el.dataset.pkg);
+  });
   $("#new").onclick = newPrefix;
   $("#settingsitem").onclick = () => { sel = SETTINGS; renderList(); renderMain(); };
 }
@@ -750,6 +768,14 @@ function prefixMenu(name) {
     [t("End all processes"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
     ...ren, ...del,
   ];
+}
+// listMenu is a list item's right click: the menu of the ⋯ on its page,
+// for a package only once it is installed (before, its page has none).
+function listMenu(ev, name) {
+  ev.preventDefault();
+  const p = rowOf(name);
+  if (!p || (isPkg(p) && !pkgLive(p))) return;
+  openMenu(prefixMenu(name), ev.clientX, ev.clientY);
 }
 function openMenu(items, x, y) {
   const m = $("#ctx");
@@ -1554,15 +1580,28 @@ function readSize(d) {
 function iconField(p) {
   const cur = p.icon || "", custom = cur && !cur.startsWith("app:") && !EMOJIS.includes(cur) ? cur : "";
   const apps = p.apps.filter((a) => a.icon);
-  return `<div class="icons" id="icons" data-icon="${esc(cur)}">
-    ${EMOJIS.map((e) => `<button data-ic="${esc(e === PREFIX_EMOJI ? "" : e)}" title="${e === PREFIX_EMOJI ? esc(t("Default")) : ""}">${e}</button>`).join("")}
-    ${apps.map((a) => `<button data-ic="app:${esc(a.id)}" title="${esc(a.name)}"><img src="${a.icon}" alt=""></button>`).join("")}
-    <input id="icx" maxlength="16" placeholder="${esc(t("Other"))}" title="${esc(t("Type or paste an emoji"))}" value="${esc(custom)}"></div>`;
+  // Every button is drawn once; a tab shows those whose data-g has its key.
+  const tabs = [...(apps.length ? [["apps", t("Apps")]] : []), ...EMOJI_GROUPS.map(([k, label]) => [k, label()]), ["all", t("All")]];
+  const groups = (e) => EMOJI_GROUPS.filter((g) => g[2].includes(e)).map((g) => g[0]).join(" ");
+  // Open on the tab of the icon set: its app's, its emoji's group, else the first.
+  const tab = cur.startsWith("app:") ? "apps" : (EMOJI_GROUPS.find((g) => g[2].includes(cur || PREFIX_EMOJI)) || [tabs[0][0]])[0];
+  return `<div class="icpick" id="icons" data-icon="${esc(cur)}">
+    <div class="tabs">${tabs.map(([k, label]) => `<button data-icg="${k}" class="${k === tab ? "on" : ""}">${label}</button>`).join("")}</div>
+    <div class="icons">
+    ${EMOJIS.map((e) => `<button data-ic="${esc(e === PREFIX_EMOJI ? "" : e)}" data-g="${groups(e)}" title="${e === PREFIX_EMOJI ? esc(t("Default")) : ""}">${e}</button>`).join("")}
+    ${apps.map((a) => `<button data-ic="app:${esc(a.id)}" data-g="apps" title="${esc(a.name)}"><img src="${a.icon}" alt=""></button>`).join("")}
+    <input id="icx" maxlength="16" placeholder="${esc(t("Other"))}" title="${esc(t("Type or paste an emoji"))}" value="${esc(custom)}"></div></div>`;
 }
 function wireIcon(d) {
   const box = d.querySelector("#icons"), x = d.querySelector("#icx");
   const mark = () => box.querySelectorAll("[data-ic]").forEach((b) => b.classList.toggle("on", !x.value.trim() && b.dataset.ic === box.dataset.icon));
   box.querySelectorAll("[data-ic]").forEach((b) => b.onclick = () => { box.dataset.icon = b.dataset.ic; x.value = ""; mark(); });
+  const show = (k) => {
+    box.querySelectorAll("[data-icg]").forEach((b) => b.classList.toggle("on", b.dataset.icg === k));
+    box.querySelectorAll("[data-ic]").forEach((b) => b.hidden = k !== "all" && !b.dataset.g.split(" ").includes(k));
+  };
+  box.querySelectorAll("[data-icg]").forEach((b) => b.onclick = () => show(b.dataset.icg));
+  show(box.querySelector("[data-icg].on").dataset.icg);
   x.oninput = () => { const v = x.value.trim(); box.dataset.icon = v; mark(); };
   mark();
 }
