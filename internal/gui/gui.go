@@ -493,6 +493,9 @@ type PrefixRow struct {
 	// Icon is a local prefix's sidebar icon as set: an emoji, app:<id>, or
 	// "" for the default (prefs.UI.Icons).
 	Icon string `json:"icon,omitempty"`
+	// Running: a wineserver serves a local prefix; a package's is
+	// Package.Running.
+	Running bool `json:"running,omitempty"`
 }
 
 // runnerUpdate is the version of the newer release of the source a runner
@@ -539,6 +542,7 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 			continue
 		}
 		st, _ := p.State()
+		r.Running = runner.ServerUp(p.Pfx)
 		r.Runner, r.Locale, r.FontSets = c.Runner, c.Locale, c.FontSets
 		r.RunnerTarget, _, _ = runner.Target(c.Runner)
 		r.RunnerUpdate = runnerUpdate(c.Runner, r.RunnerTarget, store.RunnersDir())
@@ -813,32 +817,37 @@ func (s *Service) Launch(name, app, exe string) error {
 
 // Create makes the prefix and starts its first apply (wineboot, fonts),
 // returning the task id.
-func (s *Service) Create(name, runnerName, locale string, fontSets []string, core string, gecko, mono bool) (string, error) {
-	if runnerName == "" {
+// Create makes a prefix with the settings dialog's fields, and its icon,
+// then sets it up. An empty runner is the default runner as it is now.
+func (s *Service) Create(name string, st config.Settings, icon string) (string, error) {
+	if st.Runner == "" {
 		var err error
-		if runnerName, err = runner.Default(); err != nil {
+		if st.Runner, err = runner.Default(); err != nil {
 			return "", err
 		}
 	}
-	if err := runner.Check(runnerName); err != nil {
+	if err := runner.Check(st.Runner); err != nil {
 		return "", err
 	}
-	if fontSets == nil {
-		fontSets = []string{}
+	if err := prefs.CheckIcon(icon); err != nil {
+		return "", err
 	}
-	p, err := store.Create(name, runnerName, locale, fontSets)
+	if st.FontSets == nil {
+		st.FontSets = []string{}
+	}
+	p, err := store.Create(name, st.Runner, st.Locale, st.FontSets)
 	if err != nil {
 		return "", err
 	}
-	if core != "" {
-		if err := config.WriteCoreFonts(p.Config, core); err != nil {
+	if err := config.WriteSettings(p.Config, st); err != nil {
+		os.RemoveAll(p.Dir)
+		return "", err
+	}
+	if icon != "" {
+		if err := s.SetPrefixIcon(name, icon); err != nil {
 			os.RemoveAll(p.Dir)
 			return "", err
 		}
-	}
-	if err := config.WriteAddons(p.Config, gecko, mono); err != nil {
-		os.RemoveAll(p.Dir)
-		return "", err
 	}
 	return s.ApplyTask(name)
 }
@@ -1111,6 +1120,22 @@ func (s *Service) Task(id string) (Task, error) {
 }
 
 func (s *Service) Running(name string) string { return s.tasks.running(name) }
+
+// ServersUp lists the local prefixes a wineserver serves: a cheap poll (a
+// stat a prefix) for the list's running marks between full loads.
+func (s *Service) ServersUp() ([]string, error) {
+	names, err := store.List()
+	if err != nil {
+		return nil, err
+	}
+	up := []string{}
+	for _, n := range names {
+		if p, err := store.Open(n); err == nil && runner.ServerUp(p.Pfx) {
+			up = append(up, n)
+		}
+	}
+	return up, nil
+}
 
 // Settings / SaveSettings back the settings dialog.
 func (s *Service) Settings(name string) (config.Settings, error) {
