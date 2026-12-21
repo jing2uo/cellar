@@ -76,11 +76,24 @@ func TestAllFromHost(t *testing.T) {
 	if sub["SimSun"] != "sz:Noto Sans CJK SC" || sub["MS Gothic"] != "sz:Noto Sans CJK JP" || sub["KaiTi"] != "sz:Noto Sans CJK SC" {
 		t.Errorf("subst %v", sub)
 	}
-	// The fallback chain is what is here: the CJK regions, Thai, nothing more.
-	link := string(d.reg[normKey(linkK)][config.LinkFont])
-	if !strings.HasPrefix(link, `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC"`) ||
-		!strings.Contains(link, `"NotoSansThai-Regular.ttf"`) || strings.Contains(link, "Arabic") {
-		t.Errorf("SystemLink %v", link)
+	// No SimSun here: the collection goes in as simsun.ttc, which Wine's
+	// own fallback lists name.
+	if d.fonts["simsun.ttc"] != otc || d.fonts["NotoSansCJK-Regular.ttc"] != "" {
+		t.Errorf("fonts %v", d.fonts)
+	}
+	// The fallback chain is what is here: the CJK regions, Thai, nothing
+	// more; on the fonts drawn with, not on Wine's own entries, which it
+	// all fits without.
+	sl := d.reg[normKey(linkK)]
+	link := string(sl["Noto Sans CJK SC"])
+	if !strings.HasPrefix(link, `multi_sz:["simsun.ttc,Noto Sans CJK SC"`) ||
+		!strings.Contains(link, `"NotoSansThai-Regular.ttf"`) || strings.Contains(link, "Arabic") || sl["Segoe UI"] != value(link) {
+		t.Errorf("SystemLink %v", sl)
+	}
+	for n := range sl {
+		if wineOwned(n) {
+			t.Errorf("Wine's own %s written: %v", n, sl)
+		}
 	}
 	// all brings in core, whose Liberation is missing here: a warning
 	// saying how to get it.
@@ -102,7 +115,7 @@ func TestCJKMissing(t *testing.T) {
 	os.MkdirAll(filepath.Dir(lib), 0o755)
 	os.WriteFile(lib, []byte("otc"), 0o644)
 	d, warns, _ = want(loadSets(t, `"cjk"`))
-	if d.reg[normKey(substK)]["SimSun"] != "sz:Noto Sans CJK SC" || d.fonts["NotoSansCJK-Regular.ttc"] != lib || len(warns) != 0 {
+	if d.reg[normKey(substK)]["SimSun"] != "sz:Noto Sans CJK SC" || d.fonts["simsun.ttc"] != lib || len(warns) != 0 {
 		t.Errorf("subst %v fonts %v warns %v", d.reg[normKey(substK)], d.fonts, warns)
 	}
 }
@@ -117,7 +130,7 @@ func TestLibraryOnly(t *testing.T) {
 	lib := filepath.Join(h, "fonts", "NotoSansCJK-Regular.ttc")
 	os.MkdirAll(filepath.Dir(lib), 0o755)
 	os.WriteFile(lib, []byte("otc"), 0o644)
-	if d, warns, _ := want(loadSets(t, `"cjk"`)); d.fonts["NotoSansCJK-Regular.ttc"] != lib || len(warns) != 0 {
+	if d, warns, _ := want(loadSets(t, `"cjk"`)); d.fonts["simsun.ttc"] != lib || len(warns) != 0 {
 		t.Errorf("fonts %v warns %v", d.fonts, warns)
 	}
 }
@@ -184,14 +197,20 @@ func TestLongChainFitsWine(t *testing.T) {
 	}
 	d, warns, _ := want(loadSets(t, `"all"`))
 	sl := d.reg[normKey(linkK)]
-	if len(sl) < 3 || len(warns) != 0 {
-		t.Fatalf("entries %d warns %v", len(sl), warns)
+	if len(warns) != 0 {
+		t.Fatalf("warns %v", warns)
 	}
-	if !strings.HasPrefix(string(sl[config.LinkFont]), `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC"`) || sl["Tahoma"] == "" {
+	// Each font drawn with holds what one entry can, CJK first; the rest
+	// goes after Wine's own list on its fallback entries.
+	if !strings.HasPrefix(string(sl["Liberation Sans"]), `multi_sz:["simsun.ttc,Noto Sans CJK SC"`) ||
+		!strings.HasPrefix(string(sl[config.LinkFont]), `multi_sz:["SIMSUN.TTC,SimSun"`) {
 		t.Errorf("SystemLink %v", sl)
 	}
 	all := map[string]bool{}
 	for name, v := range sl {
+		if wineOwned(name) && !wineDefaulted(name) {
+			t.Errorf("Wine's own %s written", name)
+		}
 		var entries []string
 		json.Unmarshal([]byte(strings.TrimPrefix(string(v), "multi_sz:")), &entries)
 		if linkSize(name, entries) > linkRoom {
@@ -201,8 +220,61 @@ func TestLongChainFitsWine(t *testing.T) {
 			all[e] = true
 		}
 	}
-	if !all["NotoSansZanabazarSquare-Regular.ttf"] || !all["NotoSansThai-Regular.ttf"] || !all["NotoSansCJK-Regular.ttc,Noto Sans CJK KR"] {
+	if !all["NotoSansZanabazarSquare-Regular.ttf"] || !all["NotoSansThai-Regular.ttf"] || !all["simsun.ttc,Noto Sans CJK KR"] {
 		t.Errorf("chain lost fonts: %d", len(all))
+	}
+}
+
+func TestCJKSlot(t *testing.T) {
+	h := home(t, "")
+	fakeFcList(t, map[string]string{"Noto Sans CJK SC": otc, "Noto Sans CJK JP": otc})
+	load := func(locale string) *config.Config {
+		p := filepath.Join(t.TempDir(), "cellar.toml")
+		os.WriteFile(p, []byte("locale = \""+locale+"\"\nfont_sets = [\"cjk\"]\n"), 0o644)
+		c, err := config.Load(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	// Japanese: the collection takes MS UI Gothic's file, first in Wine's list.
+	if d, _, _ := want(load("ja_JP")); d.fonts["msgothic.ttc"] != otc || len(d.fonts) != 1 {
+		t.Errorf("ja_JP: fonts %v", d.fonts)
+	}
+	// A simsun.ttc already in the prefix, not cellar's, is left alone.
+	d, _, _ := wantIn(load("zh_CN"), func(f string) bool { return f == "simsun.ttc" })
+	if d.fonts["NotoSansCJK-Regular.ttc"] != otc || d.fonts["simsun.ttc"] != "" {
+		t.Errorf("occupied: fonts %v", d.fonts)
+	}
+	// The real SimSun in the library: it goes in, the collection keeps its name.
+	lib := filepath.Join(h, "fonts")
+	os.MkdirAll(lib, 0o755)
+	os.WriteFile(filepath.Join(lib, "simsun.ttc"), fontstest.Collection([]string{"SimSun", "宋体"}, []string{"NSimSun"}), 0o644)
+	d, _, _ = want(load("zh_CN"))
+	if d.fonts["NotoSansCJK-Regular.ttc"] != otc || d.fonts["simsun.ttc"] != filepath.Join(lib, "simsun.ttc") {
+		t.Errorf("real SimSun: fonts %v", d.fonts)
+	}
+	if !strings.HasPrefix(string(d.reg[normKey(linkK)]["Segoe UI"]), `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC"`) {
+		t.Errorf("SystemLink %v", d.reg[normKey(linkK)])
+	}
+}
+
+func TestWineDefaultsBack(t *testing.T) {
+	// An older cellar put the chain on Microsoft Sans Serif: no longer
+	// wanted, Wine's own list goes back rather than nothing; once, as it is
+	// not recorded.
+	pfx := t.TempDir()
+	os.WriteFile(filepath.Join(pfx, "system.reg"), nil, 0o644)
+	old := `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC"]`
+	pl := &Plan{p: &store.Prefix{Pfx: pfx}, c: loadSets(t, `"cjk"`),
+		st:   &store.State{Registry: map[string]map[string]string{linkKey: {config.LinkFont: old, "Segoe UI": old}}},
+		want: &desired{reg: map[string]map[string]value{}, fonts: map[string]string{}, drives: map[string]string{}}}
+	pl.diff(false)
+	if v := pl.sets[linkKey][config.LinkFont]; !strings.HasPrefix(string(v), `multi_sz:["SIMSUN.TTC,SimSun","MINGLIU.TTC,PMingLiu"`) {
+		t.Errorf("sets %v", pl.sets)
+	}
+	if _, ok := pl.dels[linkKey]["Segoe UI"]; !ok || len(pl.dels[linkKey]) != 1 {
+		t.Errorf("dels %v", pl.dels)
 	}
 }
 
@@ -212,18 +284,20 @@ func TestLinkDrift(t *testing.T) {
 
 [Software\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink] 1791844608
 #time=1dd5a9a2b0c88ee
-"Microsoft Sans Serif"=str(7):"NotoSansCJK-Regular.ttc,Noto Sans CJK SC\0NotoSansThai-Regular.ttf\0"
+"Liberation Sans"=str(7):"NotoSansCJK-Regular.ttc,Noto Sans CJK SC\0NotoSansThai-Regular.ttf\0"
+"Liberation Serif"=str(7):"NotoSansThai-Regular.ttf\0"
 "Tahoma"=str(7):"SIMSUN.TTC,SimSun\0MSGOTHIC.TTC,MS UI Gothic\0"
 
 [Software\\Other] 1791844608
 "Segoe UI"=str(7):"NotoSansThai-Regular.ttf\0"
 `), 0o644)
 	applied := map[string]string{
-		"Microsoft Sans Serif": `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC","NotoSansThai-Regular.ttf"]`,
-		"Tahoma":               `multi_sz:["NotoSansLao-Regular.ttf"]`,  // Wine put its own back
-		"Segoe UI":             `multi_sz:["NotoSansThai-Regular.ttf"]`, // gone from the key
+		"Liberation Sans":  `multi_sz:["NotoSansCJK-Regular.ttc,Noto Sans CJK SC","NotoSansThai-Regular.ttf"]`,
+		"Liberation Serif": `multi_sz:["NotoSansLao-Regular.ttf"]`,  // changed behind cellar's back
+		"Segoe UI":         `multi_sz:["NotoSansThai-Regular.ttf"]`, // gone from the key
+		"Tahoma":           `multi_sz:["NotoSansLao-Regular.ttf"]`,  // Wine's: it puts its own back
 	}
-	if d := linkDrift(pfx, applied); d["Microsoft Sans Serif"] || !d["Tahoma"] || !d["Segoe UI"] {
+	if d := linkDrift(pfx, applied); d["Liberation Sans"] || !d["Liberation Serif"] || !d["Segoe UI"] || d["Tahoma"] {
 		t.Errorf("drift %v", d)
 	}
 }
@@ -249,19 +323,19 @@ func TestDrifted(t *testing.T) {
 	os.MkdirAll(fonts, 0o755)
 	os.WriteFile(filepath.Join(fonts, "a.ttf"), nil, 0o644)
 	os.WriteFile(filepath.Join(p.Pfx, "system.reg"), []byte("[Software\\\\Microsoft\\\\Windows NT\\\\CurrentVersion\\\\FontLink\\\\SystemLink] 1\n"+
-		`"Microsoft Sans Serif"=str(7):"a.ttf,A\0"`+"\n"), 0o644)
+		`"Segoe UI"=str(7):"a.ttf,A\0"`+"\n"), 0o644)
 	st := &store.State{
-		Registry: map[string]map[string]string{linkKey: {"Microsoft Sans Serif": `multi_sz:["a.ttf,A"]`}},
+		Registry: map[string]map[string]string{linkKey: {"Segoe UI": `multi_sz:["a.ttf,A"]`}},
 		Fonts:    map[string]string{"a.ttf": "/src/a.ttf"},
 	}
 	if Drifted(p, &config.Config{}, st) {
 		t.Error("in step, reported drifted")
 	}
-	st.Registry[linkKey]["Microsoft Sans Serif"] = `multi_sz:["b.ttf,B"]`
+	st.Registry[linkKey]["Segoe UI"] = `multi_sz:["b.ttf,B"]`
 	if !Drifted(p, &config.Config{}, st) {
-		t.Error("links Wine put back: not drifted")
+		t.Error("links changed behind cellar's back: not drifted")
 	}
-	st.Registry[linkKey]["Microsoft Sans Serif"] = `multi_sz:["a.ttf,A"]`
+	st.Registry[linkKey]["Segoe UI"] = `multi_sz:["a.ttf,A"]`
 	st.Fonts["gone.ttf"] = "/src/gone.ttf"
 	if !Drifted(p, &config.Config{}, st) {
 		t.Error("font gone: not drifted")

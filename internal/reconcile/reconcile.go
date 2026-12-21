@@ -164,7 +164,12 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 	}
 	pl := &Plan{Prefix: p.Name, Hash: c.Hash(), Runner: r.Name, Wine: r.Version(), p: p, c: c, r: r, st: st}
 	pl.file, _ = os.ReadFile(p.Config)
-	pl.want, pl.Warnings, err = want(c)
+	fontsDir := filepath.Join(p.Pfx, "drive_c", "windows", "Fonts")
+	pl.want, pl.Warnings, err = wantIn(c, func(file string) bool {
+		_, ours := st.Fonts[file]
+		_, err := os.Lstat(filepath.Join(fontsDir, file))
+		return !ours && err == nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -238,6 +243,14 @@ func (pl *Plan) diff(force bool) {
 	}
 	for key, vals := range applied {
 		for n, old := range vals {
+			if _, ok := pl.want.reg[key][n]; !ok && key == linkKey && wineDefaulted(n) {
+				// Wine's own entry, written by an older cellar: Wine's list
+				// goes back (applied, not recorded), not nothing.
+				v := linksValue(wineDefaultLinks(wineLocale(pl.c)))
+				put(pl.sets, key, n, v)
+				pl.Changes = append(pl.Changes, Change{Op: "set", Key: key, Name: n, Value: string(v), Old: old})
+				continue
+			}
 			if _, ok := pl.want.reg[key][n]; !ok {
 				put(pl.dels, key, n, value(old))
 				pl.Changes = append(pl.Changes, Change{Op: "delete", Key: key, Name: n, Old: old})
@@ -340,7 +353,12 @@ func put(m map[string]map[string]value, key, name string, v value) {
 
 var fontTmpl = regexp.MustCompile(`\{(font|family):([^}]+)\}`)
 
-func want(c *config.Config) (*desired, []string, error) {
+func want(c *config.Config) (*desired, []string, error) { return wantIn(c, nil) }
+
+// wantIn is want for a prefix whose C:\windows\Fonts holds, by occupied,
+// files cellar did not put there (an installer's, winetricks'), which no
+// cjkSlot takes over.
+func wantIn(c *config.Config, occupied func(file string) bool) (*desired, []string, error) {
 	d := &desired{reg: map[string]map[string]value{}, fonts: map[string]string{}, drives: map[string]string{}}
 	var warns []string
 
@@ -388,23 +406,6 @@ func want(c *config.Config) (*desired, []string, error) {
 		return f, nil
 	}
 
-	for _, name := range c.Fonts.Link {
-		f, err := resolve(name)
-		if err != nil {
-			continue
-		}
-		// Listed in the Fonts key by fontreg at the end of Apply, with the
-		// fonts put there any other way.
-		d.fonts[filepath.Base(f.Path)] = f.Path
-	}
-	// Microsoft's core fonts, when chosen, come in whole, styles too.
-	if d.core == "mscore" {
-		for _, r := range config.MSCoreRoles() {
-			if f, err := resolve(config.RoleRef("mscore", r)); err == nil {
-				d.fonts[filepath.Base(f.Path)] = f.Path
-			}
-		}
-	}
 	// Fonts dropped into the library go to every prefix with a font set,
 	// and their families are no longer substituted.
 	provided := map[string]bool{}
@@ -413,6 +414,42 @@ func want(c *config.Config) (*desired, []string, error) {
 			d.fonts[x.File] = x.Path
 			for _, fam := range x.Families {
 				provided[strings.ToLower(fam)] = true
+			}
+		}
+	}
+	// The locale's CJK region goes in under its Windows font's file name
+	// when that font is not here (cjkSlot), so Wine's own fallback lists
+	// find it.
+	rename := map[string]string{} // host path -> file name in the prefix
+	if slot, ok := cjkSlots[config.CJKRegion(c.Locale)]; ok && slices.Contains(eff, "cjk") && !provided[strings.ToLower(slot.family)] &&
+		d.fonts[slot.file] == "" && (occupied == nil || !occupied(slot.file)) {
+		if f, err := resolve(config.RoleRef("cjk", slot.role)); err == nil {
+			rename[f.Path] = slot.file
+		}
+	}
+	fileName := func(f fonts.Face) string {
+		if n, ok := rename[f.Path]; ok {
+			return n
+		}
+		return filepath.Base(f.Path)
+	}
+
+	for _, name := range c.Fonts.Link {
+		f, err := resolve(name)
+		if err != nil {
+			continue
+		}
+		// Listed in the Fonts key by fontreg at the end of Apply, with the
+		// fonts put there any other way.
+		d.fonts[fileName(f)] = f.Path
+	}
+	// Microsoft's core fonts, when chosen, come in whole, styles too.
+	var holders []string
+	if d.core == "mscore" {
+		for _, r := range config.MSCoreRoles() {
+			if f, err := resolve(config.RoleRef("mscore", r)); err == nil {
+				d.fonts[fileName(f)] = f.Path
+				holders = append(holders, f.Family)
 			}
 		}
 	}
@@ -458,7 +495,7 @@ func want(c *config.Config) (*desired, []string, error) {
 			if sub[1] == "family" {
 				return f.Family
 			}
-			return filepath.Base(f.Path)
+			return fileName(f)
 		})
 		return out, ferr
 	}
@@ -484,7 +521,16 @@ func want(c *config.Config) (*desired, []string, error) {
 			put(d.reg, nk, n, v)
 		}
 	}
-	if n := spreadLinks(d.reg); n > 0 {
+	// The chain goes on the fonts programs end up drawing with: the
+	// substitutes' targets, Microsoft's core fonts, and Segoe UI.
+	holders = append(holders, "Segoe UI")
+	subst := d.reg[substKey]
+	for _, to := range subst {
+		if t, fam := to.split(); t == "sz" && subst[fam] == "" {
+			holders = append(holders, fam)
+		}
+	}
+	if n := placeLinks(d.reg, holders, wineDefaultLinks(wineLocale(c))); n > 0 {
 		warns = append(warns, linkWarning(n))
 	}
 	for dll, mode := range c.DllOverrides {
