@@ -22,6 +22,7 @@ import (
 	"github.com/jing2uo/cellar/internal/reconcile"
 	"github.com/jing2uo/cellar/internal/runner"
 	"github.com/jing2uo/cellar/internal/store"
+	"github.com/jing2uo/cellar/locales"
 )
 
 // The commands here give the CLI what the GUI's settings, dependency,
@@ -387,7 +388,9 @@ func cmdDeps(args []string) error {
 
 func depsCommon() error {
 	if jsonOut {
-		// Both notes: the GUI shows the one of its language.
+		// note is the English source text; note_zh is kept for older GUIs
+		// (the GUI calls a package's own cellar, which may be another
+		// version) that show it directly.
 		type dep struct {
 			Verb   string `json:"verb"`
 			Note   string `json:"note"`
@@ -396,7 +399,11 @@ func depsCommon() error {
 		}
 		out := []dep{}
 		for _, d := range runner.Common {
-			out = append(out, dep{d.Verb, d.En, d.Zh, d.Slow})
+			noteZh, ok := locales.Lookup("zh", d.En)
+			if !ok {
+				noteZh = d.En
+			}
+			out = append(out, dep{d.Verb, d.En, noteZh, d.Slow})
 		}
 		emit(out)
 		return nil

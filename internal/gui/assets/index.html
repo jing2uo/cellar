@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Cellar</title>
@@ -329,7 +329,7 @@ h1 .emo { width: 26px; height: 26px; font-size: 22px; }
 
 <script type="module">
 import { Call, Window } from "/wails/runtime.js";
-import { t, setLang, LANG_NAMES } from "./i18n.js";
+import { t, setLang, listSeparator } from "./i18n.js";
 const S = "github.com/jing2uo/cellar/internal/gui.Service.";
 const call = (m, ...a) => Call.ByName(S + m, ...a);
 const $ = (s) => document.querySelector(s);
@@ -341,7 +341,7 @@ const tilde = (p) => {
   return h && (p === h || String(p ?? "").startsWith(h + "/")) ? "~" + p.slice(h.length) : p;
 };
 const stateText = (state) => ({
-  applied: t("已就绪"), changed: t("配置已改"), new: t("待应用"), error: t("错误"),
+  applied: t("Ready"), changed: t("Configuration changed"), new: t("Pending"), error: t("Error"),
 }[state]);
 
 let env, prefixes = [], sel = null;
@@ -376,7 +376,7 @@ function ask(title, value = null, detail = "") {
   return new Promise((resolve) => {
     const d = $("#dlg2");
     d.innerHTML = `<b>${esc(title)}</b>${detail}${value !== null ? `<input id="v" value="${esc(value)}">` : ""}
-      <div class="row"><button id="no">${t("取消")}</button><button id="ok" class="primary">${t("确定")}</button></div>`;
+      <div class="row"><button id="no">${t("Cancel")}</button><button id="ok" class="primary">${t("OK")}</button></div>`;
     const done = (v) => { d.close(); resolve(v); };
     d.querySelector("#no").onclick = () => done(null);
     d.querySelector("#ok").onclick = () => done(value !== null ? d.querySelector("#v").value.trim() : true);
@@ -393,7 +393,7 @@ function askForm(title, fields) {
     const d = $("#dlg2");
     d.innerHTML = `<b>${esc(title)}</b>${fields.map((f, i) => `<div class="meta">${esc(f.label)}</div>
       <input data-f="${i}" value="${esc(f.value || "")}">${f.note ? `<div class="meta">${esc(f.note)}</div>` : ""}`).join("")}
-      <div class="row"><button id="no">${t("取消")}</button><button id="ok" class="primary">${t("确定")}</button></div>`;
+      <div class="row"><button id="no">${t("Cancel")}</button><button id="ok" class="primary">${t("OK")}</button></div>`;
     const ins = [...d.querySelectorAll("[data-f]")];
     const done = (v) => { d.close(); resolve(v); };
     d.querySelector("#no").onclick = () => done(null);
@@ -410,10 +410,10 @@ async function load(force = true) {
   if (!force && (sig === lastSig || $("#dlg").open)) return;
   lastSig = sig;
   env = e; prefixes = ps; bottles = bs; cellars = cs;
-  setLang(env.lang);
+  await setLang(env.lang);
   applyTheme(env.theme);
-  $("#winclose").title = t("关闭");
-  $("#winclose").setAttribute("aria-label", t("关闭"));
+  $("#winclose").title = t("Close");
+  $("#winclose").setAttribute("aria-label", t("Close"));
   if (!sel && location.hash.length > 1) { sel = decodeURIComponent(location.hash.slice(1)); if (sel === "runners") { sel = SETTINGS; setTab = "runner"; } }
   if (!sel && prefixes.length) sel = prefixes[0].name;
   renderList();
@@ -429,10 +429,10 @@ function applyTheme(theme) {
 // pkgMark is how a package is, in the list.
 function pkgMark(p) {
   const k = p.package;
-  if (k.state === "orphan") return `<small>${t("已卸载")}</small>`;
-  if (k.error) return `<small class="s-error">${t("错误")}</small>`;
-  if (k.state === "not_launched") return `<small>${t("未启动")}</small>`;
-  if (k.running) return `<small class="s-run">${t("运行中")}</small>`;
+  if (k.state === "orphan") return `<small>${t("Uninstalled")}</small>`;
+  if (k.error) return `<small class="s-error">${t("Error")}</small>`;
+  if (k.state === "not_launched") return `<small>${t("Not started")}</small>`;
+  if (k.running) return `<small class="s-run">${t("Running")}</small>`;
   return `<small class="s-${p.state}">●</small>`;
 }
 const pkgIcon = (p) => p.package.icon ? `<img class="ico" src="${p.package.icon}" alt="">` : "";
@@ -453,12 +453,12 @@ function renderList() {
   const local = prefixes.filter((p) => p.source === "local"), pkgs = prefixes.filter(isPkg);
   // The prefixes sit in a box of their own, which dragging reorders; the
   // packages below keep their own order.
-  $("#list").innerHTML = `<div class="group gh"><span>${t("Prefix 列表")}</span><button id="new" class="gadd" title="${t("新建 prefix")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>` +
+  $("#list").innerHTML = `<div class="group gh"><span>${t("Prefixes")}</span><button id="new" class="gadd" title="${t("New prefix")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>` +
     `<div id="locals">${local.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-n="${esc(p.name)}">
-      <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span>${p.running ? `<small class="s-run">${t("运行中")}</small>` : `<small class="s-${p.state}">●</small>`}</div>`).join("") || `<div class="empty item">${t("还没有 prefix")}</div>`}</div>` +
-    (pkgs.length ? `<div class="group gh"><span>${t("FlatPark 应用")}</span></div>` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
+      <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span>${p.running ? `<small class="s-run">${t("Running")}</small>` : `<small class="s-${p.state}">●</small>`}</div>`).join("") || `<div class="empty item">${t("No prefixes yet")}</div>`}</div>` +
+    (pkgs.length ? `<div class="group gh"><span>${t("FlatPark apps")}</span></div>` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
       <span class="withico pname">${pkgIcon(p)}<span>${esc(p.label)}</span></span>${pkgMark(p)}</div>`).join("") : "");
-  $("#sys").innerHTML = `<div class="item ${sel === SETTINGS ? "sel" : ""}" id="settingsitem"><span class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>${t("设置")}</span></div>`;
+  $("#sys").innerHTML = `<div class="item ${sel === SETTINGS ? "sel" : ""}" id="settingsitem"><span class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>${t("Settings")}</span></div>`;
   document.querySelectorAll(".item[data-n]").forEach((el) => {
     el.onclick = () => { if (dragged) return; sel = el.dataset.n; renderList(); renderMain(); };
     el.onpointerdown = (ev) => dragItem(el, ev);
@@ -579,18 +579,18 @@ function dragApp(p, el, ev) {
   addEventListener("pointercancel", up);
 }
 
-const noWine = () => env.runners.length ? "" : `<div class="banner"><div><b>${t("没有找到 Wine")}</b><div class="meta">${env.flatpak
-  ? t("可以从 Flathub 安装 Wine：flatpak install flathub org.winehq.Wine//stable-26.08，或在这里下载一个。") : t("没有安装 Wine。可以装发行版的包，或在这里下载一个。")}</div></div>
-  <button class="primary" id="getwine">${t("下载推荐的 Wine")}</button></div>`;
+const noWine = () => env.runners.length ? "" : `<div class="banner"><div><b>${t("Wine not found")}</b><div class="meta">${env.flatpak
+  ? t("Install Wine from Flathub: flatpak install flathub org.winehq.Wine//stable-26.08, or download one here.") : t("Wine is not installed. Install your distribution's package, or download one here.")}</div></div>
+  <button class="primary" id="getwine">${t("Download recommended Wine")}</button></div>`;
 
 function wireNoWine() {
   const b = $("#getwine"); if (!b) return;
   b.onclick = async () => {
-    b.disabled = true; b.textContent = t("下载中…");
+    b.disabled = true; b.textContent = t("Downloading…");
     try { const cat = await call("Available"); const rec = (cat.releases || []).find((r) => r.default);
-      if (!rec) throw new Error(t("没有找到推荐的版本：{0}", (cat.warnings || []).join(t("；"))));
+      if (!rec) throw new Error(t("No recommended release found: {0}", (cat.warnings || []).join("; ")));
       const task = await followRunnerTask(await call("InstallRunner", rec.id),
-        (tk) => { b.textContent = tk.progress >= 0 ? t("下载中 {0}%", Math.floor(tk.progress * 100)) : t("下载中…"); });
+        (tk) => { b.textContent = tk.progress >= 0 ? t("Downloading… {0}%", Math.floor(tk.progress * 100)) : t("Downloading…"); });
       if (task.error) throw new Error(task.error); } catch (e) { fail(e); }
     await load();
   };
@@ -599,29 +599,29 @@ function wireNoWine() {
 async function renderMain() {
   if (sel === SETTINGS) return renderSettings();
   const p = prefixes.find((x) => x.name === sel);
-  if (!p) { $("#main").innerHTML = noWine() + `<div class="welcome">${t("新建一个 prefix 开始")}</div>`; wireNoWine(); return; }
+  if (!p) { $("#main").innerHTML = noWine() + `<div class="welcome">${t("Create a prefix to get started")}</div>`; wireNoWine(); return; }
   if (isPkg(p) && !pkgLive(p)) return renderPkgPage(p);
   const pkg = isPkg(p);
   $("#main").innerHTML = `
     <div class="head">
       <div class="grow"><div class="titlerow"><h1 class="withico">${pkg ? pkgIcon(p) : prefixIcon(p)}${esc(p.label)}</h1>
-        <button id="pmenu" class="more" title="${t("更多操作")}">⋯</button></div>
+        <button id="pmenu" class="more" title="${t("More actions")}">⋯</button></div>
         <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
-          ${(pkg ? p.package.running : p.running) ? `<span class="badge s-run">${t("运行中")}</span>` : ""}
-          <span ${p.runner_target ? `title="${esc(t("始终用这个源最新的版本，现为 {0}", p.runner_target))}"` : ""}>${t("runner：{0}", esc(p.runner || (pkg ? t("应用自带") : "")))}${p.runner_target ? t("（始终最新）") : ""}</span>
-          ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("下载到应用自己的 runner 目录，应用下次启动时使用") : t("下载新版本，prefix 下次启动时使用"))}">${t("更新到 {0}", esc(p.runner_update))}</button>` : ""}<span>${t("区域：{0}", p.locale ? esc(localeName(p.locale)) : t("未设置"))}</span>
-          ${(p.font_sets || []).length ? `<span>${t("字体：{0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
-            ? t("{0}（{1}）", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(t("、"))))}</span>` : ""}</div></div>
+          ${(pkg ? p.package.running : p.running) ? `<span class="badge s-run">${t("Running")}</span>` : ""}
+          <span ${p.runner_target ? `title="${esc(t("Always this source's newest release, now {0}", p.runner_target))}"` : ""}>${t("runner: {0}", esc(p.runner || (pkg ? t("the app's own") : "")))}${p.runner_target ? t(" (always the newest)") : ""}</span>
+          ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("Downloads into the app's own runners; the app uses it when next started") : t("Downloads the new release; the prefix uses it when next started"))}">${t("Update to {0}", esc(p.runner_update))}</button>` : ""}<span>${t("Locale: {0}", p.locale ? esc(localeName(p.locale)) : t("Not set"))}</span>
+          ${(p.font_sets || []).length ? `<span>${t("Fonts: {0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
+            ? t("{0} ({1})", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(listSeparator())))}</span>` : ""}</div></div>
     </div>
     ${noWine()}${p.error ? `<section><div class="err">${esc(p.error)}</div></section>` : ""}
-    <section><div class="sechead"><h2>${t("应用")}</h2><div class="actions"><div class="seg" id="appview"><button data-view="" class="${env.app_view ? "" : "on"}" title="${t("卡片")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button data-view="list" class="${env.app_view ? "on" : ""}" title="${t("列表")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button></div><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("进程管理")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("运行程序")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("添加应用")}</button></div></div><div class="apps ${env.app_view === "list" ? "list" : ""}" id="apps">${p.apps.map((a) => `
+    <section><div class="sechead"><h2>${t("Apps")}</h2><div class="actions"><div class="seg" id="appview"><button data-view="" class="${env.app_view ? "" : "on"}" title="${t("Cards")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button data-view="list" class="${env.app_view ? "on" : ""}" title="${t("List")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button></div><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("Processes")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("Run program")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("Add app")}</button></div></div><div class="apps ${env.app_view === "list" ? "list" : ""}" id="apps">${p.apps.map((a) => `
       <div class="app" data-id="${esc(a.id)}"><div class="top">${a.icon ? `<img src="${a.icon}" draggable="false">` : `<span class="noico">${esc([...a.name][0] || "?")}</span>`}<b title="${esc(a.name)}">${esc(a.name)}</b>
-        <button class="dots" data-appmenu="${esc(a.id)}" title="${t("更多操作")}">⋯</button></div>
+        <button class="dots" data-appmenu="${esc(a.id)}" title="${t("More actions")}">⋯</button></div>
       <code title="${esc(a.exe)}">${esc(a.exe)}</code>
-      <div class="btns">${pkg ? `<span class="meta" title="${esc(t("它在应用自己的沙箱里运行，有自己的权限"))}">${t("从应用菜单启动")}</span>`
-        : `<button data-app="${esc(a.id)}">${t("启动")}</button>`}</div></div>`).join("") || `<div class="empty">${t("还没有应用。先运行安装程序，再添加应用。")}</div>`}</div></section>
+      <div class="btns">${pkg ? `<span class="meta" title="${esc(t("It runs in the app's own sandbox, with its own permissions"))}">${t("Start from the app menu")}</span>`
+        : `<button data-app="${esc(a.id)}">${t("Launch")}</button>`}</div></div>`).join("") || `<div class="empty">${t("No apps yet. Run the installer, then add the app.")}</div>`}</div></section>
     <div id="plan"></div>
-    <section><div class="sechead"><h2>${t("运行记录")}</h2><button id="clearruns" hidden>${t("清除")}</button></div><div id="runs" class="empty">${t("读取中…")}</div></section>
+    <section><div class="sechead"><h2>${t("Run history")}</h2><button id="clearruns" hidden>${t("Clear")}</button></div><div id="runs" class="empty">${t("Loading…")}</div></section>
     <div id="task"></div>`;
   $("#pmenu").onclick = (ev) => {
     const r = ev.currentTarget.getBoundingClientRect();
@@ -644,8 +644,8 @@ async function renderMain() {
     // of its page; a prefix's goes with the others the runner page updates.
     if (pkg) return startTask(p.name, () => call("PkgUpdateRunner", p.name));
     try { const task = await followRunnerTask(await call("UpdateRunners"), (tk) => {
-      rupd.textContent = tk.progress >= 0 && !tk.done ? t("下载 {0}%", Math.floor(tk.progress * 100)) : t("下载中…"); });
-      if (task.error && task.error !== "canceled") fail(new Error(task.error)); else if (!task.error) toast(task.lines.at(-1) || t("完成"));
+      rupd.textContent = tk.progress >= 0 && !tk.done ? t("Downloading {0}%", Math.floor(tk.progress * 100)) : t("Downloading…"); });
+      if (task.error && task.error !== "canceled") fail(new Error(task.error)); else if (!task.error) toast(task.lines.at(-1) || t("Done"));
     } catch (e) { fail(e); }
     await load();
   };
@@ -657,26 +657,26 @@ async function renderMain() {
     const r = b.getBoundingClientRect();
     ev.stopPropagation();
     openMenu([
-      [t("改名"), async () => {
-        const label = await ask(t("应用名称（菜单里显示的名字）"), a.name);
+      [t("Rename"), async () => {
+        const label = await ask(t("App name (shown in menus)"), a.name);
         if (!label || label === a.name) return;
         try { await call("RenameApp", p.name, a.id, label); } catch (e) { fail(e); }
         await load();
       }],
-      [t("启动参数"), async () => {
-        const v = await ask(t("{0} 的启动参数", a.name), a.args || "",
-          `<p class="meta">${t("按 Windows 命令行写，带空格的参数用双引号括起来；留空则不带参数。")}</p>`);
+      [t("Arguments"), async () => {
+        const v = await ask(t("Arguments for {0}", a.name), a.args || "",
+          `<p class="meta">${t("Written as a Windows command line: quote an argument that has spaces. Leave empty for none.")}</p>`);
         if (v === null || v === (a.args || "")) return;
-        try { await call("SetAppArgs", p.name, a.id, v); toast(v ? t("已保存启动参数") : t("已清除启动参数")); } catch (e) { fail(e); }
+        try { await call("SetAppArgs", p.name, a.id, v); toast(v ? t("Arguments saved") : t("Arguments cleared")); } catch (e) { fail(e); }
         await load();
       }],
       // A package's launchers are the package's: Flatpak exports them.
-      ...(pkg ? [] : [[a.desktop ? t("移除快捷方式") : t("添加快捷方式"), async () => {
+      ...(pkg ? [] : [[a.desktop ? t("Remove shortcut") : t("Add shortcut"), async () => {
         try { await call("Desktop", p.name, a.id, a.desktop); } catch (e) { fail(e); }
         await load();
       }]]),
-      [t("删除"), async () => {
-        if (!await ask(t("删除应用 {0}？程序文件会保留。", a.name))) return;
+      [t("Delete"), async () => {
+        if (!await ask(t("Delete app {0}? Its program files are kept.", a.name))) return;
         try { await call("RemoveApp", p.name, a.id); } catch (e) { fail(e); }
         await load();
       }, "danger"],
@@ -694,18 +694,18 @@ async function renderMain() {
 // for what was uninstalled offers to look at or delete what is left.
 function renderPkgPage(p) {
   const k = p.package;
-  const [title, note] = k.state === "orphan" ? [t("应用已卸载"), t("它留下的数据还在：{0}", esc(k.data))]
-    : k.state === "not_launched" ? [t("还没启动过"), t("先从应用菜单启动一次，之后才能在这里管理它。")]
-    : [t("无法读取这个应用"), `<span class="err">${esc(k.error)}</span>`];
+  const [title, note] = k.state === "orphan" ? [t("The app is uninstalled"), t("Its data is still here: {0}", esc(k.data))]
+    : k.state === "not_launched" ? [t("Not started yet"), t("Start it once from the app menu; after that it can be managed here.")]
+    : [t("Cannot read this app"), `<span class="err">${esc(k.error)}</span>`];
   $("#main").innerHTML = `<div class="head"><div class="grow"><div class="titlerow"><h1 class="withico">${pkgIcon(p)}${esc(p.label)}</h1></div>
-      ${k.install ? `<div class="meta"><span>${k.install === "user" ? t("用户安装") : t("系统安装")}</span></div>` : ""}</div></div>
+      ${k.install ? `<div class="meta"><span>${k.install === "user" ? t("Installed for the user") : t("Installed system-wide")}</span></div>` : ""}</div></div>
     <section><b>${title}</b><div class="meta">${note}</div>
-      ${k.state === "orphan" ? `<div class="actions" style="margin-top:12px"><button id="odir">${t("打开目录")}</button><button id="orm">${t("删除数据")}</button></div>` : ""}</section>`;
+      ${k.state === "orphan" ? `<div class="actions" style="margin-top:12px"><button id="odir">${t("Open directory")}</button><button id="orm">${t("Delete data")}</button></div>` : ""}</section>`;
   if (k.state !== "orphan") return;
   $("#odir").onclick = () => call("OpenPrefixDir", p.name).catch(fail);
   $("#orm").onclick = async () => {
-    if (!await ask(t("删除 {0} 留下的数据？{1} 会被删除，无法恢复。", p.label, k.data))) return;
-    try { await call("DeletePackageData", p.name); sel = null; toast(t("已删除 {0}", p.label)); } catch (e) { fail(e); }
+    if (!await ask(t("Delete the data {0} left behind? {1} will be deleted, and cannot be recovered.", p.label, k.data))) return;
+    try { await call("DeletePackageData", p.name); sel = null; toast(t("Deleted {0}", p.label)); } catch (e) { fail(e); }
     await load();
   };
 }
@@ -715,39 +715,39 @@ const refreshRuns = (name, ms) => setTimeout(() => { if (sel === name) showRuns(
 function prefixMenu(name) {
   const tool = (x) => async () => { try { await call("Launch", name, "", x); } catch (e) { fail(e); } refreshRuns(name, 3000); };
   // A package's prefix goes with the package.
-  const ren = isPkg(rowOf(name)) ? [] : [[t("改名"), async () => {
-      const to = await ask(t("prefix 新名称（字母、数字、. _ -）"), name);
+  const ren = isPkg(rowOf(name)) ? [] : [[t("Rename"), async () => {
+      const to = await ask(t("New prefix name (letters, digits, . _ -)"), name);
       if (!to || to === name) return;
       let plan;
       try { plan = await call("PlanRename", name, to); } catch (e) { fail(e); return; }
       const li = (x) => `<li>${x}</li>`;
       const detail = `<ul class="meta" style="display:block; margin: 10px 0 0; padding-left: 18px; line-height: 1.7">${[
-        t("数据目录 {0} 移到 {1}", `<code>${esc(plan.from_dir)}</code>`, `<code>${esc(plan.to_dir)}</code>`),
-        plan.launchers.length ? t("重建 {0} 个应用的菜单启动器：{1}", plan.launchers.length, esc(plan.launchers.join(t("、")))) : t("没有菜单启动器要重建"),
-        t("运行记录随目录一起移动；Wine prefix 内部不需要改动"),
-        t("调用 {0} 的命令和脚本要换成新名字", `<code>${esc(name)}</code>`),
+        t("Its data directory {0} moves to {1}", `<code>${esc(plan.from_dir)}</code>`, `<code>${esc(plan.to_dir)}</code>`),
+        plan.launchers.length ? t("The menu launchers of {0} apps are rewritten: {1}", plan.launchers.length, esc(plan.launchers.join(listSeparator()))) : t("No menu launchers to rewrite"),
+        t("Run logs move with it; nothing inside the Wine prefix changes"),
+        t("Commands and scripts that call {0} need the new name", `<code>${esc(name)}</code>`),
       ].map(li).join("")}</ul>`;
-      if (!await ask(t("把 prefix {0} 改名为 {1}？", name, to), null, detail)) return;
+      if (!await ask(t("Rename prefix {0} to {1}?", name, to), null, detail)) return;
       try {
         await call("RenamePrefix", name, to);
         if (sel === name) { sel = to; history.replaceState(null, "", "#" + encodeURIComponent(to)); }
-        toast(t("已改名为 {0}", to)); await load();
+        toast(t("Renamed to {0}", to)); await load();
       } catch (e) { fail(e); }
     }]];
-  const del = isPkg(rowOf(name)) ? [] : [[t("删除 prefix"), async () => {
-      if (!await ask(t("删除 prefix {0}？里面的程序和数据会一并删除，无法恢复。", name))) return;
+  const del = isPkg(rowOf(name)) ? [] : [[t("Delete prefix"), async () => {
+      if (!await ask(t("Delete prefix {0}? Its programs and data go with it. This cannot be undone.", name))) return;
       try {
         await call("Delete", name);
         if (sel === name) { sel = null; history.replaceState(null, "", "#"); }
-        toast(t("已删除 {0}", name)); await load();
+        toast(t("Deleted {0}", name)); await load();
       } catch (e) { fail(e); }
     }, "danger"]];
   return [
-    [t("设置"), () => settings(name)], [t("打开数据目录"), () => call("OpenPrefixDir", name).catch(fail)],
-    [t("高级配置"), () => advanced(name)], [t("依赖"), () => deps(name)], null,
-    [t("Wine 设置"), tool("winecfg")], [t("控制面板"), tool("control")], [t("注册表"), tool("regedit")], [t("文件管理器"), tool("explorer")],
-    [t("命令行"), tool("wineconsole")], [t("任务管理器"), tool("taskmgr")], [t("内置程序"), () => runExe(name)], null,
-    [t("结束所有进程"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
+    [t("Settings"), () => settings(name)], [t("Open data folder"), () => call("OpenPrefixDir", name).catch(fail)],
+    [t("Advanced settings"), () => advanced(name)], [t("Dependencies"), () => deps(name)], null,
+    [t("Wine settings"), tool("winecfg")], [t("Control panel"), tool("control")], [t("Registry editor"), tool("regedit")], [t("File manager"), tool("explorer")],
+    [t("Command prompt"), tool("wineconsole")], [t("Task manager"), tool("taskmgr")], [t("Built-in programs"), () => runExe(name)], null,
+    [t("End all processes"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
     ...ren, ...del,
   ];
 }
@@ -777,8 +777,8 @@ async function applyNow(name) {
     const busy = await call("ApplyBusy", name);
     if (busy.length) {
       const progs = [...new Set(busy.filter((p) => !p.system).map((p) => p.name))];
-      if (!await ask(progs.length ? t("这些更改要在程序都结束后才能应用。结束 {0} 并应用？", progs.join(t("、")))
-        : t("这些更改要在 Wine 后台进程结束后才能应用。结束并应用？"))) return;
+      if (!await ask(progs.length ? t("These changes can be applied only once the programs end. End {0} and apply?", progs.join(listSeparator()))
+        : t("These changes can be applied only once Wine's background processes end. End them and apply?"))) return;
       await call("Kill", name);
     }
     id = await call("ApplyTask", name);
@@ -807,7 +807,7 @@ async function watchTask(name, id) {
     }
     const box = $("#task .task");
     box.classList.toggle("err", !!task.error);
-    box.querySelector("b").innerHTML = task.done ? esc(task.error ? t("失败：{0}", task.title) : t("完成：{0}", task.title)) : `<span class="spin"></span>${esc(task.title)}`;
+    box.querySelector("b").innerHTML = task.done ? esc(task.error ? t("Failed: {0}", task.title) : t("Done: {0}", task.title)) : `<span class="spin"></span>${esc(task.title)}`;
     const errEl = box.querySelector("div.err");
     errEl.hidden = !task.error; errEl.textContent = task.error ? task.error.split("\n")[0] : "";
     const text = task.lines.slice(-200).join("\n");
@@ -818,10 +818,10 @@ async function watchTask(name, id) {
     }
     if (task.done) {
       if (task.error) { // keep the panel up so the error and log stay readable
-        toast(t("失败：{0}", task.title), true);
+        toast(t("Failed: {0}", task.title), true);
         prefixes = await call("Prefixes"); renderList(); showPlan(name);
       } else {
-        toast(t("完成：{0}", task.title));
+        toast(t("Done: {0}", task.title));
         await load(true);
       }
       return;
@@ -830,28 +830,28 @@ async function watchTask(name, id) {
   }
 }
 // kindText names a build by how it runs 32-bit programs (runner.kindOf).
-const kindText = (kind) => ({ legacy: t("传统 32 位"), hybrid: t("双模式"), win64: t("仅 64 位") })[kind] || "WoW64";
-const kindTitle = (kind) => ({ legacy: t("需要 32 位系统库才能跑 32 位程序"), hybrid: t("有 32 位系统库时用它们，没有时以 WoW64 模式运行"),
-  win64: t("只能运行 64 位程序") })[kind] || t("32 位程序以 WoW64 模式运行，不需要 32 位系统库");
+const kindText = (kind) => ({ legacy: t("Legacy 32-bit"), hybrid: t("Dual mode"), win64: t("64-bit only") })[kind] || "WoW64";
+const kindTitle = (kind) => ({ legacy: t("Needs 32-bit system libraries to run 32-bit programs"), hybrid: t("Uses 32-bit system libraries when present, WoW64 mode otherwise"),
+  win64: t("Runs 64-bit programs only") })[kind] || t("Runs 32-bit programs in WoW64 mode, without 32-bit system libraries");
 
 // importSection lists what one source (another cellar, Bottles) has to import.
-const importSection = (kind, title, note, rows, empty) => `<section><div class="sechead"><h2>${title}</h2><button data-pick="${kind}">${t("选择目录")}</button></div>
+const importSection = (kind, title, note, rows, empty) => `<section><div class="sechead"><h2>${title}</h2><button data-pick="${kind}">${t("Choose directory")}</button></div>
       <div class="meta" style="margin-bottom:8px">${note}</div>
       <div class="rlist">${rows.map((b) => `
       <div class="rrow"><div class="grow"><b>${esc(b.name)}</b>
-        ${b.imported ? `<span class="tag">${t("已导入为 {0}", esc(b.prefix))}</span>` : ""} ${b.runner ? `<span class="tag">${esc(b.runner)}</span>` : ""}
-        <div class="sub">${(b.apps || []).length ? esc(b.apps.join(t("、"))) : t("没有登记的程序")} · ${esc(tilde(b.dir))}</div>
+        ${b.imported ? `<span class="tag">${t("Imported as {0}", esc(b.prefix))}</span>` : ""} ${b.runner ? `<span class="tag">${esc(b.runner)}</span>` : ""}
+        <div class="sub">${(b.apps || []).length ? esc(b.apps.join(listSeparator())) : t("No registered programs")} · ${esc(tilde(b.dir))}</div>
         ${b.error ? `<div class="warn">⚠ ${esc(b.error)}</div>` : ""}</div>
-        ${b.imported ? `<button data-open="${esc(b.prefix)}">${t("查看")}</button>`
-          : `<button data-import="${kind}" data-dir="${esc(b.dir)}" class="primary" ${b.error ? "disabled" : ""}>${t("导入")}</button>`}</div>`).join("")
+        ${b.imported ? `<button data-open="${esc(b.prefix)}">${t("View")}</button>`
+          : `<button data-import="${kind}" data-dir="${esc(b.dir)}" class="primary" ${b.error ? "disabled" : ""}>${t("Import")}</button>`}</div>`).join("")
       || `<div class="empty">${empty}</div>`}</div></section>`;
 
 function renderImport() {
   $("#settab").innerHTML =
-    importSection("cellar", t("从其他 Cellar 导入"), t("复制另一个 Cellar（系统安装版或 Flatpak 版）的 prefix，不影响原数据。先关掉其中运行的程序。"), cellars,
-      t("没找到其他 Cellar 的 prefix。可以点“选择目录”，选 prefixes 目录或单个 prefix。")) +
-    importSection("bottles", t("从 Bottles 导入"), t("从 Bottles 复制导入，不影响原数据。"), bottles,
-      t("没找到 Bottles 数据。可以点“选择目录”，选 bottles 目录或单个 bottle。"));
+    importSection("cellar", t("Import from another Cellar"), t("Copies prefixes of another Cellar (the system-installed or the Flatpak one); the original data is untouched. Close the programs running in them first."), cellars,
+      t("No other Cellar prefixes found. Use Choose directory to pick a prefixes directory or a single prefix.")) +
+    importSection("bottles", t("Import from Bottles"), t("Copies from Bottles; the original data is untouched."), bottles,
+      t("No Bottles data found. Use Choose directory to pick the bottles directory or a single bottle."));
   const methods = { cellar: ["PickCellar", "ImportCellar"], bottles: ["PickBottles", "ImportBottle"] };
   document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = async () => {
     let dir;
@@ -861,30 +861,30 @@ function renderImport() {
   document.querySelectorAll("[data-open]").forEach((b) => b.onclick = () => { sel = b.dataset.open; renderList(); renderMain(); });
   document.querySelectorAll("[data-import]").forEach((b) => b.onclick = async () => {
     document.querySelectorAll("[data-import]").forEach((x) => x.disabled = true);
-    b.textContent = t("导入中…");
+    b.textContent = t("Importing…");
     let res;
     try { res = await call(methods[b.dataset.import][1], b.dataset.dir); } catch (e) { fail(e); await load(); return; }
     sel = res.prefix; await load();
     if ((res.notes || []).length) {
-      dialog(`<b>${t("已导入 {0}，有几点要看一下", esc(res.prefix))}</b><ul>${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
-        <div class="row"><button id="c" class="primary">${t("知道了")}</button></div>`, (d) => d.querySelector("#c").onclick = () => d.close());
-    } else toast(t("已导入 {0}", res.prefix));
+      dialog(`<b>${t("Imported {0}; there are a few things to review", esc(res.prefix))}</b><ul>${res.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
+        <div class="row"><button id="c" class="primary">${t("Got it")}</button></div>`, (d) => d.querySelector("#c").onclick = () => d.close());
+    } else toast(t("Imported {0}", res.prefix));
   });
 }
 
 // ── settings page: cellar's own settings, starting with fonts ─────────────
 const fontSources = () => [
-  ["host-first", t("优先使用本机已安装"), t("需要本机装有对应的 Noto 或 Liberation 字体，缺的再用字体库。")],
-  ["library-only", t("仅使用 Cellar 字体库"), t("不用本机字体，每台机器效果一致。")],
+  ["host-first", t("Prefer installed fonts"), t("Needs the matching Noto or Liberation fonts installed on this machine; the font library fills in what is missing.")],
+  ["library-only", t("Cellar font library only"), t("Ignores this machine's fonts, so it looks the same everywhere.")],
 ];
 
 const settingTabs = () => {
   const n = [...cellars, ...bottles].filter((b) => !b.imported).length;
-  return [["general", t("通用")], ["fonts", t("字体")], ["runner", "Runner"], ["import", n ? t("导入（{0}）", n) : t("导入")]];
+  return [["general", t("General")], ["fonts", t("Fonts")], ["runner", "Runner"], ["import", n ? t("Import ({0})", n) : t("Import")]];
 };
 
 function renderSettings() {
-  $("#main").innerHTML = `<div class="head"><div><h1>${t("设置")}</h1><div class="meta">${t("对所有 prefix 生效。")}</div></div></div>
+  $("#main").innerHTML = `<div class="head"><div><h1>${t("Settings")}</h1><div class="meta">${t("Applies to all prefixes.")}</div></div></div>
     <div class="tabs">${settingTabs().map(([k, label]) => `<button data-tab="${k}" class="${setTab === k ? "on" : ""}">${label}</button>`).join("")}</div>
     <div id="settab"></div>`;
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { setTab = b.dataset.tab; renderSettings(); });
@@ -895,8 +895,8 @@ const onTab = (tab) => sel === SETTINGS && setTab === tab && $("#settab");
 // The English core fonts: one or the other, the one chosen used alone.
 // This is the default; a prefix may choose for itself in its settings.
 const coreChoices = () => [
-  ["liberation", t("Liberation（开源替代）"), t("开源，字宽与 Arial、Times New Roman、Courier New 相同，按名字替换它们")],
-  ["microsoft", t("微软核心字体"), t("Arial、Times New Roman、Verdana 等原版，WPF 程序需要真 Arial")],
+  ["liberation", t("Liberation (open replacements)"), t("Open source, metric-compatible with Arial, Times New Roman and Courier New, used in their place")],
+  ["microsoft", t("Microsoft core fonts"), t("The original Arial, Times New Roman, Verdana and more; WPF programs need a real Arial")],
 ];
 
 async function renderFonts() {
@@ -906,57 +906,57 @@ async function renderFonts() {
   // choice rather than in the library list.
   const corePack = { liberation: allPacks.find((p) => p.id === "liberation"), microsoft: allPacks.find((p) => p.id === "mscore") };
   const packs = allPacks.filter((p) => p.id !== "liberation" && p.id !== "mscore");
-  const packButtons = (p) => `${p.missing ? `<button data-get="${p.id}" title="${t("约 {0}", mb(p.missing_size))}">${p.missing === p.files ? t("下载") : t("下载缺的 {0} 个", p.missing)}</button>` : ""}
-        ${p.have ? `<button data-rmp="${p.id}">${t("删除")}</button>` : ""}`;
+  const packButtons = (p) => `${p.missing ? `<button data-get="${p.id}" title="${t("About {0}", mb(p.missing_size))}">${p.missing === p.files ? t("Download") : t("Download {0} missing", p.missing)}</button>` : ""}
+        ${p.have ? `<button data-rmp="${p.id}">${t("Delete")}</button>` : ""}`;
   // Microsoft YaHei and SimSun: no pack brings them; one dropped into the
   // folder is found by its name, whatever the file is called.
-  const winNote = lib.windows.every((w) => w.file) ? t("用字体目录里的原版字体")
-    : t("没找到的用 Noto Sans CJK 代替，个别严格检查字体的程序可能显示异常");
-  const winRow = `<div class="rrow"><div class="grow"><b>${t("微软雅黑 / 宋体")}</b>
-      ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(t("、")))}">${t("{0}：{1}", esc(t(w.name)), esc(w.file))}</span>`
-        : `<span class="tag warn" title="${esc(w.families.join(t("、")))}">${t("{0} 未找到", esc(t(w.name)))}</span>`).join(" ")}
-      <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("检查")}</button></div>`;
+  const winNote = lib.windows.every((w) => w.file) ? t("The originals in the font folder are used")
+    : t("Noto Sans CJK stands in for the missing ones; a few programs that check the font may render wrongly");
+  const winRow = `<div class="rrow"><div class="grow"><b>${t("Microsoft YaHei / SimSun")}</b>
+      ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(listSeparator()))}">${t("{0}: {1}", esc(t(w.name)), esc(w.file))}</span>`
+        : `<span class="tag warn" title="${esc(w.families.join(listSeparator()))}">${t("{0} not found", esc(t(w.name)))}</span>`).join(" ")}
+      <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("Check")}</button></div>`;
   const others = lib.extras.filter((x) => !lib.windows.some((w) => w.file === x.file));
   const packState = (p) => {
-    if (p.have === p.files) return `<span class="tag rec">${t("已下载")}</span>`;
-    if (p.host === p.files && pr.fonts.source !== "library-only") return `<span class="tag rec">${t("本机已有")}</span>`;
+    if (p.have === p.files) return `<span class="tag rec">${t("Downloaded")}</span>`;
+    if (p.host === p.files && pr.fonts.source !== "library-only") return `<span class="tag rec">${t("Available on host")}</span>`;
     const parts = [];
-    if (p.have) parts.push(t("已下载 {0}/{1}", p.have, p.files));
-    if (p.host) parts.push(p.host === p.files ? t("本机已有") : t("本机已有 {0}/{1}", p.host, p.files));
-    return parts.length ? parts.map((x) => `<span class="tag">${x}</span>`).join(" ") : `<span class="tag">${t("未下载")}</span>`;
+    if (p.have) parts.push(t("Downloaded {0}/{1}", p.have, p.files));
+    if (p.host) parts.push(p.host === p.files ? t("Available on host") : t("Available on host {0}/{1}", p.host, p.files));
+    return parts.length ? parts.map((x) => `<span class="tag">${x}</span>`).join(" ") : `<span class="tag">${t("Not downloaded")}</span>`;
   };
   $("#settab").innerHTML = `<section>
-      <div class="meta">${t("字体来源")}</div>
+      <div class="meta">${t("Font source")}</div>
       <div class="radios">${fontSources().map(([v, label, note]) => `<label><input type="radio" name="src" value="${v}" ${pr.fonts.source === v ? "checked" : ""}>
         <span>${label}<small>${note}</small></span></label>`).join("")}</div>
-      <div class="meta" style="margin-top:14px">${t("默认英文核心字体")} · ${t("prefix 没单独设置时用这个，可在 prefix 设置里改")}</div>
+      <div class="meta" style="margin-top:14px">${t("Default English core fonts")} · ${t("used by prefixes that do not choose; each can in its settings")}</div>
       <div class="rlist" style="margin-top:6px">${coreChoices().map(([v, label, note]) => { const p = corePack[v]; return `<div class="rrow">
         <input type="radio" name="core" id="core-${v}" value="${v}" ${pr.fonts.core === v ? "checked" : ""} style="width:auto;margin:0">
         <label class="grow" for="core-${v}"><b>${label}</b> ${p ? packState(p) : ""}
           <div class="sub" title="${esc(note)}">${note}${p ? ` · ${mb(p.size)}` : ""}</div></label>${p ? packButtons(p) : ""}</div>`; }).join("")}</div>
-      <div class="meta" style="margin-top:14px">${t("补充字体")}</div>
+      <div class="meta" style="margin-top:14px">${t("More fonts")}</div>
       <div class="rlist">${packs.map((p) => `<div class="rrow"><div class="grow"><b>${esc(t(p.name))}</b> ${packState(p)}
           <div class="sub" title="${esc(t(p.note))}">${esc(t(p.note))} · ${mb(p.size)}</div></div>
         ${packButtons(p)}</div>`).join("")}${winRow}</div>
-      ${others.length ? `<div class="meta" style="margin-top:8px">${t("目录里的其他字体：{0}", esc(others.map((x) => x.file).join(t("、"))))}</div>` : ""}
+      ${others.length ? `<div class="meta" style="margin-top:8px">${t("Other fonts in the folder: {0}", esc(others.map((x) => x.file).join(listSeparator())))}</div>` : ""}
       <div id="fonttask" class="meta"></div>
-      <div class="btnrow" style="margin-top:16px"><button id="fontdir">${t("打开字体目录")}</button>
-        <span class="meta">${t("放进去的字体会用到所有 prefix；下载失败时也可以手动放进去")}</span></div>
+      <div class="btnrow" style="margin-top:16px"><button id="fontdir">${t("Open font directory")}</button>
+        <span class="meta">${t("Fonts put here go to every prefix; files that fail to download can be put here by hand")}</span></div>
     </section>`;
   document.querySelectorAll('input[name="src"]').forEach((r) => r.onchange = async () => {
-    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, source: r.value } }); toast(t("已保存")); } catch (e) { fail(e); }
+    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, source: r.value } }); toast(t("Saved")); } catch (e) { fail(e); }
     renderFonts();
   });
   document.querySelectorAll('input[name="core"]').forEach((r) => r.onchange = async () => {
-    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, core: r.value } }); toast(t("已保存，程序下次启动时生效")); } catch (e) { fail(e); }
+    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, core: r.value } }); toast(t("Saved; takes effect at the next program launch")); } catch (e) { fail(e); }
     renderFonts();
   });
-  $("#wincheck").onclick = async () => { await renderFonts(); toast(t("已检查字体目录")); };
+  $("#wincheck").onclick = async () => { await renderFonts(); toast(t("Font folder checked")); };
   document.querySelectorAll("[data-get]").forEach((b) => b.onclick = async () => {
     try { watchFontTask(await call("GetFontPack", b.dataset.get)); } catch (e) { fail(e); }
   });
   document.querySelectorAll("[data-rmp]").forEach((b) => b.onclick = async () => {
-    if (!await ask(t("从字体库删除？已用上它的 prefix 在重新应用配置前不受影响。"))) return;
+    if (!await ask(t("Remove it from the font library? Prefixes using it are unaffected until their configuration is applied again."))) return;
     try { await call("RemoveFontPack", b.dataset.rmp); } catch (e) { fail(e); }
     renderFonts();
   });
@@ -972,10 +972,10 @@ async function watchFontTask(id) {
     try { task = await call("Task", id); } catch { return; }
     const el = $("#fonttask");
     if (!el || !onTab("fonts")) return;
-    el.innerHTML = `${task.done ? "" : `<span class="spin"></span>`}${esc(task.title)}: ${esc(task.lines.at(-1) || t("开始…"))}`;
+    el.innerHTML = `${task.done ? "" : `<span class="spin"></span>`}${esc(task.title)}: ${esc(task.lines.at(-1) || t("Starting…"))}`;
     if (task.done) {
-      if (task.error) { el.innerHTML = `<span class="err">${esc(task.error)}</span>`; toast(t("下载失败"), true); }
-      else toast(t("完成：{0}", task.title));
+      if (task.error) { el.innerHTML = `<span class="err">${esc(task.error)}</span>`; toast(t("Download failed"), true); }
+      else toast(t("Done: {0}", task.title));
       return setTimeout(() => onTab("fonts") && renderFonts(), task.error ? 3000 : 0);
     }
     await new Promise((r) => setTimeout(r, 600));
@@ -999,7 +999,7 @@ async function followRunnerTask(id, tick) {
   }
 }
 
-const RUNNER_GROUPS = () => [["general", t("通用 Wine")], ["gaming", t("游戏（Proton 系）")], ["bottles", t("Bottles")]];
+const RUNNER_GROUPS = () => [["general", t("General Wine")], ["gaming", t("Gaming (Proton family)")], ["bottles", t("Bottles")]];
 
 // watchRunnerTask shows a runner download above the list, with its
 // progress and a button to stop it; the list's buttons wait meanwhile.
@@ -1010,19 +1010,19 @@ async function watchRunnerTask(id) {
     const el = $("#rtask");
     if (!el || !onTab("runner")) return false;
     const pc = tk.progress >= 0 ? Math.floor(tk.progress * 100) : -1;
-    const last = tk.lines.at(-1) || t("开始…");
+    const last = tk.lines.at(-1) || t("Starting…");
     el.hidden = false;
     el.innerHTML = tk.done ? "" : `<div class="rrow"><div class="grow"><span class="spin"></span><b>${esc(tk.title)}</b>
-        <span class="meta">${pc >= 0 && pc < 100 ? t("下载 {0}%", pc) : esc(last)}</span>
+        <span class="meta">${pc >= 0 && pc < 100 ? t("Downloading {0}%", pc) : esc(last)}</span>
         <div class="pbar"><div style="width:${pc >= 0 ? pc : 0}%"></div></div></div>
-      ${tk.cancelable ? `<button id="rcancel">${t("取消")}</button>` : ""}</div>`;
+      ${tk.cancelable ? `<button id="rcancel">${t("Cancel")}</button>` : ""}</div>`;
     const c = $("#rcancel");
     if (c) c.onclick = () => { c.disabled = true; call("CancelTask", id).catch(fail); };
   });
   if (!onTab("runner")) return;
-  if (task.error === "canceled") toast(t("已取消下载"));
+  if (task.error === "canceled") toast(t("Download canceled"));
   else if (task.error) fail(new Error(task.error));
-  else toast(task.lines.at(-1) || t("完成：{0}", task.title));
+  else toast(task.lines.at(-1) || t("Done: {0}", task.title));
   await load();
 }
 
@@ -1030,33 +1030,33 @@ async function renderRunners() {
   const pr = await call("Prefs");
   if (!onTab("runner")) return;
   $("#settab").innerHTML = `${noWine()}
-    <section><h2>${t("已有")}</h2><div class="rlist">${env.runners.map((r) => `
-      <div class="rrow"><div class="grow"><b>${esc(t(r.name))}</b> ${r.default ? `<span class="tag rec">${t("默认")}</span>` : ""}
-        <span class="tag">${r.source === "system" ? t("系统") : t("已下载")}</span> <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
-        ${(env.follow || []).some((f) => f.used && f.target === r.name) ? `<span class="tag ok" title="${esc(t("有 prefix 写的是源名，用的就是这个最新版本"))}">${t("跟随最新")}</span>` : ""}
+    <section><h2>${t("Already installed")}</h2><div class="rlist">${env.runners.map((r) => `
+      <div class="rrow"><div class="grow"><b>${esc(r.name)}</b> ${r.default ? `<span class="tag rec">${t("Default")}</span>` : ""}
+        <span class="tag">${r.source === "system" ? t("System") : t("Downloaded")}</span> <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
+        ${(env.follow || []).some((f) => f.used && f.target === r.name) ? `<span class="tag ok" title="${esc(t("A prefix names its source, so it runs on this newest release"))}">${t("Followed")}</span>` : ""}
         <div class="sub">${esc(r.version)} · ${esc(tilde(r.dir))}</div>
         ${(r.problems || []).map((x) => `<div class="warn">⚠ ${esc(x)}</div>`).join("")}</div>
         ${r.source === "system" ? "" : runnerUsers(r).length
-          ? `<button disabled title="${esc(t("{0} 在用，先给它们换一个 runner", runnerUsers(r).join(t("、"))))}">${t("删除")}</button>`
-          : `<button data-rrm="${esc(r.name)}">${t("删除")}</button>`}</div>`).join("") || `<div class="empty">${t("还没有")}</div>`}</div></section>
-    <section><div class="sechead"><h2>${t("可下载")}</h2><div class="btnrow">
-        <label class="inline" title="${esc(t("prefix 的 runner 写源名（如 soda）时跟随最新版本；打开后每次启动 Cellar 自动下载新版本，旧版本保留一个"))}"><input type="checkbox" id="autoupd" ${pr.runners.auto_update ? "checked" : ""}>${t("自动更新跟随最新的 runner")}</label>
-        <button id="rupdate" ${(env.follow || []).some((f) => f.used) ? "" : `disabled title="${esc(t("还没有 prefix 跟随最新版本"))}"`}>${t("检查更新")}</button></div></div>
+          ? `<button disabled title="${esc(t("In use by {0}; switch them to another runner first", runnerUsers(r).join(listSeparator())))}">${t("Delete")}</button>`
+          : `<button data-rrm="${esc(r.name)}">${t("Delete")}</button>`}</div>`).join("") || `<div class="empty">${t("None yet")}</div>`}</div></section>
+    <section><div class="sechead"><h2>${t("Available for download")}</h2><div class="btnrow">
+        <label class="inline" title="${esc(t("A prefix whose runner names a source (such as soda) follows its newest release; on, Cellar downloads new releases each time it starts, keeping one older"))}"><input type="checkbox" id="autoupd" ${pr.runners.auto_update ? "checked" : ""}>${t("Update followed runners automatically")}</label>
+        <button id="rupdate" ${(env.follow || []).some((f) => f.used) ? "" : `disabled title="${esc(t("No prefix follows a newest release yet"))}"`}>${t("Check for updates")}</button></div></div>
       <div id="rtask" hidden></div>
-      <div id="avail" class="empty">${t("正在查询 GitHub…")}</div></section>
-    <section><h2>${t("自己添加")}</h2>
-      <div class="btnrow"><button id="runnerdir">${t("打开 runner 目录")}</button>
-        <span class="meta">${t("自己下载解压后放进 runner 目录即可，目录里需要有 bin/wine 或 files/bin/wine。")}</span></div></section>`;
+      <div id="avail" class="empty">${t("Querying GitHub…")}</div></section>
+    <section><h2>${t("Add manually")}</h2>
+      <div class="btnrow"><button id="runnerdir">${t("Open runner directory")}</button>
+        <span class="meta">${t("Unpack a build into the runner directory; it needs bin/wine or files/bin/wine inside.")}</span></div></section>`;
   wireNoWine();
   $("#runnerdir").onclick = () => call("OpenRunnerDir").catch(fail);
   $("#autoupd").onchange = async (ev) => {
-    try { await call("SavePrefs", { ...pr, runners: { ...pr.runners, auto_update: ev.target.checked } }); toast(t("已保存")); }
+    try { await call("SavePrefs", { ...pr, runners: { ...pr.runners, auto_update: ev.target.checked } }); toast(t("Saved")); }
     catch (e) { fail(e); ev.target.checked = !ev.target.checked; }
   };
   $("#rupdate").onclick = async () => { try { watchRunnerTask(await call("UpdateRunners")); } catch (e) { fail(e); } };
   document.querySelectorAll("[data-rrm]").forEach((b) => b.onclick = async () => {
-    if (!await ask(t("删除 runner {0}？之后可以重新下载。", b.dataset.rrm))) return;
-    try { await call("RemoveRunner", b.dataset.rrm); toast(t("已删除 {0}", b.dataset.rrm)); } catch (e) { fail(e); }
+    if (!await ask(t("Delete runner {0}? You can download it again later.", b.dataset.rrm))) return;
+    try { await call("RemoveRunner", b.dataset.rrm); toast(t("Deleted {0}", b.dataset.rrm)); } catch (e) { fail(e); }
     await load();
   });
   let cat, running;
@@ -1069,15 +1069,15 @@ async function renderRunners() {
     if (!bySource.has(r.source)) bySource.set(r.source, []);
     bySource.get(r.source).push(r);
   }
-  const relInfo = (r) => `${esc(t(r.note))}${r.size ? ` · ${mb(r.size)}` : ""}${r.sums ? "" : ` · ${t("上游未提供校验")}`}`;
-  const row = (rels) => { const r = rels[0]; return `<div class="rrow" data-src="${esc(r.source)}"><div class="grow"><b>${esc(t(r.name))}</b>
-      ${r.default ? `<span class="tag rec">${t("推荐")}</span>` : ""} ${r.update ? `<span class="tag ok">${t("有更新")}</span>` : ""}
+  const relInfo = (r) => `${esc(t(r.note))}${r.size ? ` · ${mb(r.size)}` : ""}${r.sums ? "" : ` · ${t("no checksum published upstream")}`}`;
+  const row = (rels) => { const r = rels[0]; return `<div class="rrow" data-src="${esc(r.source)}"><div class="grow"><b>${esc(r.name)}</b>
+      ${r.default ? `<span class="tag rec">${t("Recommended")}</span>` : ""} ${r.update ? `<span class="tag ok">${t("Update")}</span>` : ""}
       <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
       <div class="sub" data-info>${relInfo(r)}</div>
-      ${r.usable ? "" : `<div class="warn">⚠ ${t("当前环境缺 32 位支持，装上也跑不起来")}</div>`}</div>
-    ${rels.length > 1 ? `<select data-ver title="${esc(t("版本"))}">${rels.map((x, i) => `<option value="${i}">${esc(x.version)}${x.installed ? ` ✓` : ""}</option>`).join("")}</select>`
+      ${r.usable ? "" : `<div class="warn">⚠ ${t("This environment lacks 32-bit support; it would not run even if installed")}</div>`}</div>
+    ${rels.length > 1 ? `<select data-ver title="${esc(t("Version"))}">${rels.map((x, i) => `<option value="${i}">${esc(x.version)}${x.installed ? ` ✓` : ""}</option>`).join("")}</select>`
       : `<span class="mono">${esc(r.version)}</span>`}
-    <button data-rid="${esc(r.id)}" data-installed="${r.installed ? 1 : 0}" ${r.installed ? "disabled" : ""}>${r.installed ? t("已安装") : t("下载")}</button></div>`; };
+    <button data-rid="${esc(r.id)}" data-installed="${r.installed ? 1 : 0}" ${r.installed ? "disabled" : ""}>${r.installed ? t("Installed") : t("Download")}</button></div>`; };
   const groups = RUNNER_GROUPS().map(([g, title]) => {
     const rows = [...bySource.values()].filter((rels) => rels[0].group === g).map(row);
     return rows.length ? `<div class="rgroup">${title}</div><div class="rlist">${rows.join("")}</div>` : "";
@@ -1086,7 +1086,7 @@ async function renderRunners() {
   document.querySelectorAll("[data-ver]").forEach((sl) => sl.onchange = () => {
     const rowEl = sl.closest("[data-src]"), r = bySource.get(rowEl.dataset.src)[sl.value], b = rowEl.querySelector("[data-rid]");
     b.dataset.rid = r.id; b.dataset.installed = r.installed ? "1" : "0";
-    b.disabled = r.installed || !!$("#rtask .spin"); b.textContent = r.installed ? t("已安装") : t("下载");
+    b.disabled = r.installed || !!$("#rtask .spin"); b.textContent = r.installed ? t("Installed") : t("Download");
     rowEl.querySelector("[data-info]").innerHTML = relInfo(r);
   });
   document.querySelectorAll("[data-rid]").forEach((b) => b.onclick = async () => {
@@ -1102,33 +1102,33 @@ async function renderGeneral() {
   const rt = env.runners.find((r) => r.name === env.default_runner);
   // [label, value, extra html after the value]
   const rows = [
-    [t("版本"), a.version, ` · <a href="#" id="repo">${REPO.replace("https://", "")}</a>`],
-    [t("安装方式"), a.install === "flatpak" ? "Flatpak" : t("宿主安装")],
-    [t("数据目录"), tilde(a.home), ` <button id="homedir">${t("打开")}</button>`],
-    [t("默认 runner"), env.default_runner ? t("{0}（{1}）", env.default_runner, rt ? rt.version : "?") : t("没有")],
-    [t("系统"), a.os], ...(a.runtime ? [[t("Flatpak 运行时"), a.runtime]] : []), [t("内核"), `${a.kernel} · ${a.arch}`],
-    [t("桌面"), a.desktop], [t("区域"), a.locale], ["Go", a.go],
+    [t("Version"), a.version, ` · <a href="#" id="repo">${REPO.replace("https://", "")}</a>`],
+    [t("Installation"), a.install === "flatpak" ? "Flatpak" : t("Host installation")],
+    [t("Data directory"), tilde(a.home), ` <button id="homedir">${t("Open")}</button>`],
+    [t("Default runner"), env.default_runner ? t("{0} ({1})", env.default_runner, rt ? rt.version : "?") : t("None")],
+    [t("System"), a.os], ...(a.runtime ? [[t("Flatpak runtime"), a.runtime]] : []), [t("Kernel"), `${a.kernel} · ${a.arch}`],
+    [t("Desktop"), a.desktop], [t("Locale"), a.locale], ["Go", a.go],
   ];
   const pr = await call("Prefs");
   if (!onTab("general")) return;
   const pick = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-  $("#settab").innerHTML = `<section><h2>${t("外观与语言")}</h2>
-      <div class="pair"><label>${t("语言")}${pick("uilang", pr.ui.language, [["", t("跟随系统")], ...Object.entries(LANG_NAMES)])}</label>
-        <label>${t("主题")}${pick("uitheme", pr.ui.theme, [["", t("跟随系统")], ["light", t("浅色")], ["dark", t("深色")]])}</label></div></section>
-    <section><div class="sechead"><h2>${t("关于")}</h2><button id="copyinfo">${t("复制")}</button></div>
-    <table class="about">${rows.map(([k, v, x]) => `<tr><th>${k}</th><td>${esc(v || t("未知"))}${x || ""}</td></tr>`).join("")}</table></section>`;
+  $("#settab").innerHTML = `<section><h2>${t("Appearance and language")}</h2>
+      <div class="pair"><label>${t("Language")}${pick("uilang", pr.ui.language, [["", t("Follow the system")], ...env.languages.map((l) => [l.code, l.name])])}</label>
+        <label>${t("Theme")}${pick("uitheme", pr.ui.theme, [["", t("Follow the system")], ["light", t("Light")], ["dark", t("Dark")]])}</label></div></section>
+    <section><div class="sechead"><h2>${t("About")}</h2><button id="copyinfo">${t("Copy")}</button></div>
+    <table class="about">${rows.map(([k, v, x]) => `<tr><th>${k}</th><td>${esc(v || t("Unknown"))}${x || ""}</td></tr>`).join("")}</table></section>`;
   const saveUI = async (ui) => {
     try { await call("SavePrefs", { ...pr, ui: { ...pr.ui, ...ui } }); } catch (e) { fail(e); return false; }
     return true;
   };
-  $("#uitheme").onchange = async (ev) => { if (await saveUI({ theme: ev.target.value })) { applyTheme(ev.target.value); toast(t("已保存")); } };
+  $("#uitheme").onchange = async (ev) => { if (await saveUI({ theme: ev.target.value })) { applyTheme(ev.target.value); toast(t("Saved")); } };
   // A new language re-renders everything: reload the data and the page.
-  $("#uilang").onchange = async (ev) => { if (await saveUI({ language: ev.target.value })) { await load(); toast(t("已保存")); } };
+  $("#uilang").onchange = async (ev) => { if (await saveUI({ language: ev.target.value })) { await load(); toast(t("Saved")); } };
   $("#homedir").onclick = () => call("OpenHome").catch(fail);
   $("#repo").onclick = (ev) => { ev.preventDefault(); call("OpenURL", REPO).catch(fail); };
   $("#copyinfo").onclick = async () => {
-    const text = rows.map(([k, v]) => `${k}: ${v || t("未知")}`).join("\n");
-    try { await call("CopyText", text); toast(t("已复制")); } catch (e) { fail(e); }
+    const text = rows.map(([k, v]) => `${k}: ${v || t("Unknown")}`).join("\n");
+    try { await call("CopyText", text); toast(t("Copied")); } catch (e) { fail(e); }
   };
 }
 
@@ -1149,9 +1149,9 @@ async function showPlan(name) {
   const pkg = isPkg(rowOf(name));
   const warn = (pl.warnings || []).map((w) => `<div class="err">⚠ ${esc(w)}</div>`).join("");
   if (!all.length && !warn) return set("");
-  set(`<section>${all.length ? `<div class="sechead"><h2>${n ? t("配置有 {0} 项更改未生效", n) : t("{0} 项更改等应用下次启动时生效", later)}</h2>
-      <div class="actions"><button id="planview">${t("查看")}</button>${n ? `<button id="apply" class="primary">${t("应用#apply")}</button>` : ""}</div></div>` : ""}
-      ${n && later ? `<div class="meta">${t("另有 {0} 项等应用下次启动时生效", later)}</div>` : ""}${warn}</section>`);
+  set(`<section>${all.length ? `<div class="sechead"><h2>${n ? t("{0} configuration changes pending", n) : t("{0} changes take effect the next time the app starts", later)}</h2>
+      <div class="actions"><button id="planview">${t("View")}</button>${n ? `<button id="apply" class="primary">${t("Apply")}</button>` : ""}</div></div>` : ""}
+      ${n && later ? `<div class="meta">${t("{0} more take effect the next time the app starts", later)}</div>` : ""}${warn}</section>`);
   if (!all.length) return;
   const apply = () => applyNow(name);
   if (n) $("#apply").onclick = apply;
@@ -1159,16 +1159,16 @@ async function showPlan(name) {
   // to the same file can only be applied. A package keeps nothing to undo to.
   $("#planview").onclick = async () => {
     const edited = await call("ConfigEdited", name);
-    dialog(`<b>${t("{0}：未生效的更改", esc(label(name)))}</b><ul class="changes">${all.map((c) =>
-        `<li><span class="op op-${c.op}">${c.op}</span>${esc(fmt(c))}${c.deferred ? ` <span class="tag">${t("应用下次启动时")}</span>` : ""}</li>`).join("")}</ul>
-      ${edited || pkg ? "" : `<div class="meta">${t("这些更改来自 Cellar 或 Wine 的更新，只能应用。")}</div>`}
-      <div class="row">${edited ? `<button id="u">${t("撤销修改")}</button>` : ""}<span style="flex:1"></span>
-        <button id="c">${t("关闭")}</button>${n ? `<button id="a" class="primary">${t("应用#apply")}</button>` : ""}</div>`, (d) => {
+    dialog(`<b>${t("{0}: pending changes", esc(label(name)))}</b><ul class="changes">${all.map((c) =>
+        `<li><span class="op op-${c.op}">${c.op}</span>${esc(fmt(c))}${c.deferred ? ` <span class="tag">${t("on the app's next start")}</span>` : ""}</li>`).join("")}</ul>
+      ${edited || pkg ? "" : `<div class="meta">${t("These changes come from a Cellar or Wine update and can only be applied.")}</div>`}
+      <div class="row">${edited ? `<button id="u">${t("Undo changes")}</button>` : ""}<span style="flex:1"></span>
+        <button id="c">${t("Close")}</button>${n ? `<button id="a" class="primary">${t("Apply")}</button>` : ""}</div>`, (d) => {
       d.querySelector("#c").onclick = () => d.close();
       if (n) d.querySelector("#a").onclick = () => { d.close(); apply(); };
       if (edited) d.querySelector("#u").onclick = async () => {
-        if (!await ask(t("撤销修改？cellar.toml 会恢复到上次应用时的内容。"))) return;
-        try { await call("RevertConfig", name); d.close(); toast(t("已撤销")); } catch (e) { fail(e); }
+        if (!await ask(t("Undo changes? cellar.toml goes back to what was last applied."))) return;
+        try { await call("RevertConfig", name); d.close(); toast(t("Changes undone")); } catch (e) { fail(e); }
         await load();
       };
     });
@@ -1194,8 +1194,8 @@ async function showRuns(name) {
   if (!el || sel !== name || el.dataset.key === key) return;
   el.outerHTML = `<div id="runs" data-key="${esc(key)}">${runs.length ? `<table>${runs.map((r) => `
     <tr class="run" data-id="${esc(r.id)}"><td class="mono">${esc(r.id)}</td><td>${esc(r.app || "—")}</td>
-    <td class="${r.exit_code ? "s-error" : "s-applied"}">${t("退出码 {0}", r.exit_code)}</td><td>${r.seconds.toFixed(1)}s</td>
-    <td class="mono cmd" title="${esc(r.argv.slice(1).join(" "))}">${esc(r.argv.slice(1).join(" "))}</td></tr>`).join("")}</table>` : `<div class="empty">${t("暂无运行记录")}</div>`}</div>`;
+    <td class="${r.exit_code ? "s-error" : "s-applied"}">${t("Exit code {0}", r.exit_code)}</td><td>${r.seconds.toFixed(1)}s</td>
+    <td class="mono cmd" title="${esc(r.argv.slice(1).join(" "))}">${esc(r.argv.slice(1).join(" "))}</td></tr>`).join("")}</table>` : `<div class="empty">${t("No runs yet")}</div>`}</div>`;
   document.querySelectorAll("tr.run").forEach((tr) => tr.onclick = () => showLog(name, tr.dataset.id));
   const b = $("#clearruns");
   b.hidden = !runs.length;
@@ -1207,9 +1207,9 @@ async function showRuns(name) {
 
 
 async function launch(name, app, b) {
-  b.disabled = true; b.textContent = t("已启动");
+  b.disabled = true; b.textContent = t("Started");
   try { await call("Launch", name, app, ""); } catch (e) { fail(e); }
-  setTimeout(() => { b.disabled = false; b.textContent = t("启动"); showRuns(name); }, 3000);
+  setTimeout(() => { b.disabled = false; b.textContent = t("Launch"); showRuns(name); }, 3000);
 }
 
 function dialog(html, wire) { const d = $("#dlg"); d.innerHTML = html; wire(d); d.showModal(); }
@@ -1223,10 +1223,10 @@ async function advanced(name) {
   let orig, tab = "switches";
   try { [orig, tweakList] = await Promise.all([call("ReadConfig", name), tweakList || call("Tweaks")]); } catch (e) { fail(e); return; }
   let text = orig, state = {};
-  dialog(`<b>${t("{0} 高级配置", esc(label(name)))}</b>
-    <div class="tabs"><button data-adv="switches" tabindex="-1">${t("开关")}</button><button data-adv="toml" tabindex="-1">cellar.toml</button></div>
+  dialog(`<b>${t("{0} advanced settings", esc(label(name)))}</b>
+    <div class="tabs"><button data-adv="switches" tabindex="-1">${t("Switches")}</button><button data-adv="toml" tabindex="-1">cellar.toml</button></div>
     <div id="adv"></div>
-    <div id="cfgerr" class="err"></div><div class="row"><button id="c">${t("取消")}</button><button id="s" class="primary">${t("保存并应用")}</button></div>`, (d) => {
+    <div id="cfgerr" class="err"></div><div class="row"><button id="c">${t("Cancel")}</button><button id="s" class="primary">${t("Save and apply")}</button></div>`, (d) => {
     const body = d.querySelector("#adv"), err = d.querySelector("#cfgerr");
     const readArea = () => { if (tab === "toml") text = body.querySelector("#cfg").value; };
     const render = () => {
@@ -1250,7 +1250,7 @@ async function advanced(name) {
       err.textContent = "";
       if (to === "switches") {
         try { state = await call("TweakState", text); }
-        catch (e) { err.textContent = t("cellar.toml 有错，改好才能用开关：{0}", e.message || e); to = "toml"; }
+        catch (e) { err.textContent = t("cellar.toml has an error; fix it to use the switches: {0}", e.message || e); to = "toml"; }
       }
       tab = to; render();
     };
@@ -1282,10 +1282,10 @@ async function advanced(name) {
 const tweakRow = (state) => (tw) => {
   const cur = state[tw.id];
   const text = `<div class="twtext"><div class="twname">${esc(t(tw.name))}</div>
-    <div class="twnote">${cur === "" ? `<span class="aside">${t("自定义（见 cellar.toml）")}</span> · ` : ""}${esc(t(tw.note))}</div></div>`;
+    <div class="twnote">${cur === "" ? `<span class="aside">${t("Custom (see cellar.toml)")}</span> · ` : ""}${esc(t(tw.note))}</div></div>`;
   if (tw.choices.length === 2 && tw.choices[0].id === "off")
     return `<label class="twrow">${text}<div class="twctl"><span class="switch"><input type="checkbox" data-tw="${tw.id}" ${cur === "on" ? "checked" : ""}><span></span></span></div></label>`;
-  return `<div class="twrow">${text}<div class="twctl"><select data-tw="${tw.id}" aria-label="${esc(t(tw.name))}">${cur === "" ? `<option value="" selected disabled>${t("自定义")}</option>` : ""}${tw.choices.map((c) =>
+  return `<div class="twrow">${text}<div class="twctl"><select data-tw="${tw.id}" aria-label="${esc(t(tw.name))}">${cur === "" ? `<option value="" selected disabled>${t("Custom")}</option>` : ""}${tw.choices.map((c) =>
     `<option value="${c.id}" ${cur === c.id ? "selected" : ""}>${esc(t(c.name))}</option>`).join("")}</select></div></div>`;
 };
 
@@ -1309,14 +1309,14 @@ function lineDiff(a, b) {
 
 function diffView(a, b) {
   const d = lineDiff(a, b);
-  if (!d.length) return `<div class="diffbox"><div class="rgroup">${t("对 cellar.toml 的修改")}</div><div class="meta">${t("cellar.toml 没有修改")}</div></div>`;
+  if (!d.length) return `<div class="diffbox"><div class="rgroup">${t("Changes to cellar.toml")}</div><div class="meta">${t("cellar.toml is unchanged")}</div></div>`;
   let table = null;
   const rows = d.map(([op, line, tbl]) => {
     const head = tbl !== table && tbl !== line.trim() && tbl ? `<li class="dtable">${esc(tbl)}</li>` : "";
     table = tbl;
     return `${head}<li><span class="dop op-${op === "+" ? "set" : "delete"}">${op}</span>${esc(line)}</li>`;
   }).join("");
-  return `<div class="diffbox"><div class="rgroup">${t("对 cellar.toml 的修改")}</div><ul class="changes diff">${rows}</ul></div>`;
+  return `<div class="diffbox"><div class="rgroup">${t("Changes to cellar.toml")}</div><ul class="changes diff">${rows}</ul></div>`;
 }
 
 // showLog shows a run's Wine output. A clean run often has none: Wine
@@ -1324,16 +1324,16 @@ function diffView(a, b) {
 async function showLog(name, id) {
   const [text, runs] = await Promise.all([call("Log", name, id), call("Runs", name)]);
   const r = runs.find((x) => x.id === id);
-  const head = r ? `<div class="meta">${esc(r.argv.slice(1).join(" "))}<br>${t("退出码 {0}", r.exit_code)} · ${r.seconds.toFixed(1)}s</div>` : "";
+  const head = r ? `<div class="meta">${esc(r.argv.slice(1).join(" "))}<br>${t("Exit code {0}", r.exit_code)} · ${r.seconds.toFixed(1)}s</div>` : "";
   const body = text.trim() ? `<pre class="log">${esc(text)}</pre>`
-    : `<div class="empty" style="padding:14px 0">${t("Wine 没有输出，程序正常时通常如此。")}</div>`;
-  dialog(`<b>${t("运行 {0}", esc(id))}</b>${head}${body}<div class="row"><button id="c">${t("关闭")}</button></div>`,
+    : `<div class="empty" style="padding:14px 0">${t("Wine wrote nothing, which is normal when a program works.")}</div>`;
+  dialog(`<b>${t("Run {0}", esc(id))}</b>${head}${body}<div class="row"><button id="c">${t("Close")}</button></div>`,
     (d) => d.querySelector("#c").onclick = () => d.close());
 }
 
 // Wine's own programs not already in the prefix menu.
-const builtins = () => [["notepad", t("记事本")], ["write", t("写字板")], ["iexplore", t("IE 浏览器")], ["msinfo32", t("系统信息")],
-  ["oleview", t("OLE/COM 查看器")], ["winemine", t("扫雷")], ["clock", t("时钟")]];
+const builtins = () => [["notepad", t("Notepad")], ["write", t("WordPad")], ["iexplore", t("Internet Explorer")], ["msinfo32", t("System information")],
+  ["oleview", t("OLE/COM viewer")], ["winemine", t("Minesweeper")], ["clock", t("Clock")]];
 
 // runExe runs a built-in program, a typed command, or an exe picked from C:.
 function runExe(name) {
@@ -1341,12 +1341,12 @@ function runExe(name) {
     try { await call("Launch", name, "", exe); } catch (e) { fail(e); return; }
     d.close(); setTimeout(() => showRuns(name), 3000);
   };
-  dialog(`<b>${t("在 {0} 里运行", esc(label(name)))}</b>
+  dialog(`<b>${t("Run in {0}", esc(label(name)))}</b>
     <div class="tools">${builtins().map(([x, label]) => `<button data-b="${x}" title="${x}">${label}</button>`).join("")}</div>
-    <div class="meta">${t("或者输入 Windows 路径、宿主路径或内置程序名")}</div>
-    <div class="inline"><input id="x" placeholder="${t("例如 C:\\Program Files\\App\\app.exe 或 regedit")}"><button id="r" class="primary">${t("运行")}</button></div>
+    <div class="meta">${t("Or enter a Windows path, host path, or built-in program name")}</div>
+    <div class="inline"><input id="x" placeholder="${t("e.g. C:\\Program Files\\App\\app.exe or regedit")}"><button id="r" class="primary">${t("Run")}</button></div>
     <div class="plist" id="pl" hidden></div>
-    <div class="row"><button id="br">${t("浏览 C 盘")}</button><span style="flex:1"></span><button id="c">${t("关闭")}</button></div>`, (d) => {
+    <div class="row"><button id="br">${t("Browse drive C")}</button><span style="flex:1"></span><button id="c">${t("Close")}</button></div>`, (d) => {
     d.querySelector("#c").onclick = () => d.close();
     d.querySelectorAll("[data-b]").forEach((b) => b.onclick = () => run(d, b.dataset.b));
     const x = d.querySelector("#x");
@@ -1354,7 +1354,7 @@ function runExe(name) {
     x.onkeydown = (ev) => { if (ev.key === "Enter") d.querySelector("#r").click(); };
     d.querySelector("#br").onclick = () => {
       d.querySelector("#pl").hidden = false;
-      browse(d, name, "C:\\", { label: t("运行"), fn: (e) => run(d, e.path) });
+      browse(d, name, "C:\\", { label: t("Run"), fn: (e) => run(d, e.path) });
     };
   });
 }
@@ -1362,20 +1362,20 @@ function runExe(name) {
 // Region and font sets: the locale sets the Windows UI language and code
 // page; each font set maps one script's Windows fonts to host fonts.
 const localeName = (id) => (env.locales.find((l) => l.id === id) || { name: id }).name;
-const fontSetName = (id) => t((env.font_sets.find((f) => f.id === id) || { name: id }).name);
-const corePackName = (pack) => pack === "mscore" ? t("微软") : "Liberation";
+const fontSetName = (id) => { const f = env.font_sets.find((x) => x.id === id); return f ? t(f.name) : id; };
+const corePackName = (pack) => pack === "mscore" ? t("Microsoft") : "Liberation";
 // localeField is the region picker: a box that filters the list by code or
 // name as you type. It starts on the prefix's locale, else the host's,
-// marked （系统）; whatever is picked is written out, so what it shows is
+// marked (system); whatever is picked is written out, so what it shows is
 // what the prefix gets. A locale set by hand outside the list stays.
 function localeField(value) {
   value = value || env.host_locale || "en_US";
   return `<div class="combo" id="loc" data-value="${esc(value)}"><input class="cq" value="${esc(localeLabel(value))}"
-    placeholder="${t("输入代码或名称过滤，如 sv、svenska")}" autocomplete="off" spellcheck="false"><div class="clist" tabindex="-1" hidden></div></div>`;
+    placeholder="${t("Filter by code or name, such as sv or svenska")}" autocomplete="off" spellcheck="false"><div class="clist" tabindex="-1" hidden></div></div>`;
 }
 function localeLabel(id) {
   const l = env.locales.find((l) => l.id === id);
-  return `${l ? l.name + " " : ""}${id}${id === env.host_locale ? t("（系统）") : ""}`;
+  return `${l ? l.name + " " : ""}${id}${id === env.host_locale ? t("(system)") : ""}`;
 }
 // fontField lists the sets with what each would use here: the font found
 // (host, runtime or library), the winetricks verb installed instead, or a
@@ -1384,10 +1384,10 @@ function localeLabel(id) {
 // settings, whose choice is globalCore), adds the English core fonts
 // picker beside the English set.
 const fontField = (sets, core, globalCore) => `<div class="fsets">${env.font_sets.map((f) =>
-  `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("查找字体…")}</small></span></label>`).join("")}</div>`;
+  `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("Looking for fonts…")}</small></span></label>`).join("")}</div>`;
 const coreSelect = (core, globalCore) => `<select id="corefonts" class="compact" style="margin-left:8px">
-    <option value="" ${!core ? "selected" : ""}>${t("跟随全局（{0}）", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))}</option>
-    <option value="microsoft" ${core === "microsoft" ? "selected" : ""}>${t("微软核心字体")}</option>
+    <option value="" ${!core ? "selected" : ""}>${t("Global default ({0})", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))}</option>
+    <option value="microsoft" ${core === "microsoft" ? "selected" : ""}>${t("Microsoft core fonts")}</option>
     <option value="liberation" ${core === "liberation" ? "selected" : ""}>Liberation</option></select>`;
 const readCore = (d) => d.querySelector("#corefonts")?.value || "";
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
@@ -1417,21 +1417,21 @@ async function showFontStatus(d, name = "") {
     const el = d.querySelector(`[data-fs="${s.id}"]`);
     if (!el) continue;
     el.classList.remove("warn");
-    const where = { host: t("（本机）"), runtime: t("（Cellar 自带）"), library: t("（已下载）") }[s.source];
+    const where = { host: t("(host)"), runtime: t("(included with Cellar)"), library: t("(downloaded)") }[s.source];
     if (s.source === "scripts") {
-      el.textContent = s.have === s.total ? t("{0} 种文字里 {1} 种有字体", s.total, s.have) : t("{0} 种文字里 {1} 种有字体，其余可在 设置 → 字体 下载", s.total, s.have);
+      el.textContent = s.have === s.total ? t("{1} of {0} scripts have a font", s.total, s.have) : t("{1} of {0} scripts have a font; download the rest in Settings → Fonts", s.total, s.have);
       continue;
     }
     if (s.family) { el.textContent = `→ ${s.family}${where || ""}`; continue; }
     // Missing: the set's fonts have to be downloaded into the library.
     el.classList.add("warn");
-    if (pf.package && !s.pack) { el.textContent = "⚠ " + t("没有可用字体"); continue; }
+    if (pf.package && !s.pack) { el.textContent = "⚠ " + t("No usable font"); continue; }
     if (pf.package) {
-      el.innerHTML = "⚠ " + t("没有可用字体：{0}", `<a href="#" data-getpack>${t("下载到这个应用的字体库")}</a>`);
+      el.innerHTML = "⚠ " + t("No usable font: {0}", `<a href="#" data-getpack>${t("download it into this app's font library")}</a>`);
       el.querySelector("[data-getpack]").onclick = (ev) => { ev.preventDefault(); getPackageFonts(d, name, s.pack, el); };
       continue;
     }
-    el.innerHTML = "⚠ " + t("没有可用字体，去 {0} 下载", `<a href="#" data-goset>${t("设置 → 字体")}</a>`);
+    el.innerHTML = "⚠ " + t("No usable font; download it in {0}", `<a href="#" data-goset>${t("Settings → Fonts")}</a>`);
     el.querySelector("[data-goset]").onclick = (ev) => { ev.preventDefault(); d.close(); openSettings("fonts"); };
   }
 }
@@ -1444,9 +1444,9 @@ async function getPackageFonts(d, name, pack, el) {
     let task;
     try { task = await call("Task", id); } catch { return; }
     if (!d.open) return;
-    el.innerHTML = `${task.done ? "" : `<span class="spin"></span>`}${esc(task.lines.at(-1) || t("开始…"))}`;
+    el.innerHTML = `${task.done ? "" : `<span class="spin"></span>`}${esc(task.lines.at(-1) || t("Starting…"))}`;
     if (task.done) {
-      if (task.error) { el.innerHTML = `<span class="err">${esc(task.error)}</span>`; toast(t("下载失败"), true); }
+      if (task.error) { el.innerHTML = `<span class="err">${esc(task.error)}</span>`; toast(t("Download failed"), true); }
       else showFontStatus(d, name);
       return;
     }
@@ -1465,14 +1465,14 @@ function wireLocale(d, onPick) {
     const f = q.value.trim().toLowerCase();
     const cur = box.dataset.value;
     let all = env.locales;
-    if (!all.some((l) => l.id === cur)) all = [{ id: cur, name: t("（当前）") }, ...all];
+    if (!all.some((l) => l.id === cur)) all = [{ id: cur, name: t(" (current)") }, ...all];
     const host = all.find((l) => l.id === env.host_locale);
     if (f) shown = all.filter((l) => l.id.toLowerCase().includes(f) || l.name.toLowerCase().includes(f));
     else shown = [...(host ? [host] : []), ...all.filter((l) => l.common && l !== host), ...all.filter((l) => !l.common && l !== host)];
     // Unfiltered, Enter keeps the current choice; filtered, it takes the top match.
     at = shown.length ? Math.max(0, f ? 0 : shown.findIndex((l) => l.id === cur)) : -1;
     list.innerHTML = shown.length ? shown.map((l, i) => `<div class="copt${i === at ? " on" : ""}${l.id === cur ? " cur" : ""}" data-i="${i}">
-      <span>${esc(l.name)}</span><code>${esc(l.id)}${l.id === env.host_locale ? t("（系统）") : ""}</code></div>`).join("") : `<div class="empty">${t("没有匹配的区域")}</div>`;
+      <span>${esc(l.name)}</span><code>${esc(l.id)}${l.id === env.host_locale ? t("(system)") : ""}</code></div>`).join("") : `<div class="empty">${t("No matching locales")}</div>`;
     list.hidden = false;
   };
   const move = (n) => {
@@ -1485,7 +1485,7 @@ function wireLocale(d, onPick) {
   // typing filters at once; leaving without a pick puts the choice back.
   // The list takes focus too (dragging its scrollbar), so only focus leaving
   // the whole picker closes it.
-  const close = () => { list.hidden = true; q.value = localeLabel(box.dataset.value); q.placeholder = t("输入代码或名称过滤，如 sv、svenska"); };
+  const close = () => { list.hidden = true; q.value = localeLabel(box.dataset.value); q.placeholder = t("Filter by code or name, such as sv or svenska"); };
   q.onfocus = (ev) => {
     if (box.contains(ev.relatedTarget)) return; // back from the list
     q.placeholder = q.value; q.value = ""; render();
@@ -1511,17 +1511,17 @@ const readFonts = (d) => {
   const all = env.font_sets.find((f) => f.includes);
   return on.includes(all.id) ? [all.id] : on;
 };
-const LOCALE_NOTE = () => t("Windows 界面语言和编码，老软件乱码时改它");
-const FONTS_NOTE = () => t("界面缺的字用 Noto 字体补齐，在 设置 → 字体 里管理");
+const LOCALE_NOTE = () => t("Windows UI language and code page; change it if old software shows garbled text");
+const FONTS_NOTE = () => t("Missing characters are filled in with Noto fonts, managed in Settings → Fonts");
 // addonField is the [addons] boxes. On, the prefix uses Wine's Gecko / Mono
 // where they are found unpacked, else Wine offers the download.
 function addonField(gecko, mono) {
   const box = (id, on, name, note) => `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span>${name} <small class="aside">${note}</small></span></label>`;
-  return `<div class="adds">${box("gecko", gecko, "Gecko", t("内置浏览器（IE、网页控件）"))}${box("mono", mono, "Mono", t(".NET 程序"))}</div>`;
+  return `<div class="adds">${box("gecko", gecko, "Gecko", t("Built-in browser (IE, web controls)"))}${box("mono", mono, "Mono", t(".NET programs"))}</div>`;
 }
-const ADDONS_NOTE = () => t("Wine 的组件，需要的程序才开；没装时 Wine 会提示下载");
+const ADDONS_NOTE = () => t("Wine components, on only for programs that need them; Wine offers the download when they are missing");
 const WINVER = [["win11", "Windows 11"], ["win10", "Windows 10"], ["win81", "Windows 8.1"], ["win7", "Windows 7"], ["winxp", "Windows XP"]];
-const DPIS = () => [[0, t("自动（跟随系统 Xft.dpi）")], [96, "100%"], [120, "125%"], [144, "150%"], [168, "175%"], [192, "200%"]];
+const DPIS = () => [[0, t("Automatic (follow system Xft.dpi)")], [96, "100%"], [120, "125%"], [144, "150%"], [168, "175%"], [192, "200%"]];
 
 // sizeField offers the virtual desktop sizes Wine takes on this screen, and
 // any other size typed in (cellar makes Wine take that one too).
@@ -1529,8 +1529,8 @@ function sizeField(cur, ds) {
   const def = ds.sizes.includes("1920x1080") ? "1920x1080" : ds.screen || ds.sizes[ds.sizes.length - 1];
   const custom = !!cur && !ds.sizes.includes(cur);
   const pick = custom ? "custom" : cur || def;
-  return `<select id="vdsize" class="compact">${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t("（屏幕大小）") : ""}</option>`).join("")}
-      <option value="custom" ${custom ? "selected" : ""}>${t("自定义")}</option></select>
+  return `<select id="vdsize" class="compact">${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t(" (screen size)") : ""}</option>`).join("")}
+      <option value="custom" ${custom ? "selected" : ""}>${t("Custom")}</option></select>
     <input id="vdres" placeholder="1600x1000" value="${esc(custom ? cur : "")}" style="width:120px;margin:0" ${custom ? "" : "hidden"}>`;
 }
 function wireSize(d) {
@@ -1545,7 +1545,7 @@ function readSize(d) {
   const v = d.querySelector("#vdsize").value;
   if (v !== "custom") return v;
   const c = d.querySelector("#vdres").value.trim().toLowerCase();
-  if (!/^[1-9]\d*x[1-9]\d*$/.test(c)) throw new Error(t("虚拟桌面大小要写成 宽x高，比如 1600x1000"));
+  if (!/^[1-9]\d*x[1-9]\d*$/.test(c)) throw new Error(t("Write the virtual desktop size as WIDTHxHEIGHT, for example 1600x1000"));
   return c;
 }
 
@@ -1555,9 +1555,9 @@ function iconField(p) {
   const cur = p.icon || "", custom = cur && !cur.startsWith("app:") && !EMOJIS.includes(cur) ? cur : "";
   const apps = p.apps.filter((a) => a.icon);
   return `<div class="icons" id="icons" data-icon="${esc(cur)}">
-    ${EMOJIS.map((e) => `<button data-ic="${esc(e === PREFIX_EMOJI ? "" : e)}" title="${e === PREFIX_EMOJI ? esc(t("默认")) : ""}">${e}</button>`).join("")}
+    ${EMOJIS.map((e) => `<button data-ic="${esc(e === PREFIX_EMOJI ? "" : e)}" title="${e === PREFIX_EMOJI ? esc(t("Default")) : ""}">${e}</button>`).join("")}
     ${apps.map((a) => `<button data-ic="app:${esc(a.id)}" title="${esc(a.name)}"><img src="${a.icon}" alt=""></button>`).join("")}
-    <input id="icx" maxlength="16" placeholder="${esc(t("其他"))}" title="${esc(t("输入或粘贴一个 emoji"))}" value="${esc(custom)}"></div>`;
+    <input id="icx" maxlength="16" placeholder="${esc(t("Other"))}" title="${esc(t("Type or paste an emoji"))}" value="${esc(custom)}"></div>`;
 }
 function wireIcon(d) {
   const box = d.querySelector("#icons"), x = d.querySelector("#icx");
@@ -1577,22 +1577,22 @@ async function settings(name) {
   try { [st, ds, pf] = await Promise.all([call("Settings", name), call("DesktopSizes"), call("PrefixFonts", name, "")]); } catch (e) { fail(e); return; }
   // A package runs with its own Wine: its runner shows, not to be changed.
   const pkg = isPkg(rowOf(name));
-  dialog(`<b>${t("{0} 设置", esc(label(name)))}</b>
+  dialog(`<b>${t("{0} settings", esc(label(name)))}</b>
     <div class="form">
-      ${pkg ? `<label title="${esc(t("FlatPark 应用用自己的 Wine，不能在这里换。"))}">runner</label><div class="meta">${esc(st.runner || t("应用自带"))}</div>`
-        : `<label title="${esc(t("换了 Wine 版本，保存时会用它更新 prefix；换回更旧的版本可能出问题。"))}">runner</label>${runnerField(st.runner)}`}
-      <label>${t("Windows 版本")}</label><select id="wv"><option value="">${t("默认（Windows 10）")}</option>${WINVER.map(([v, label]) => `<option value="${v}" ${st.windows_version === v ? "selected" : ""}>${label}</option>`).join("")}</select>
-      <label title="${esc(t("程序都开在一个 Wine 桌面窗口里"))}">${t("虚拟桌面")}</label><div class="inline"><input type="checkbox" id="vd" ${st.virtual_desktop ? "checked" : ""}>
+      ${pkg ? `<label title="${esc(t("A FlatPark app runs with its own Wine; it cannot be changed here."))}">runner</label><div class="meta">${esc(st.runner || t("the app's own"))}</div>`
+        : `<label title="${esc(t("On a switch to another Wine version, saving updates the prefix with it; going back to an older one may break it."))}">runner</label>${runnerField(st.runner)}`}
+      <label>${t("Windows version")}</label><select id="wv"><option value="">${t("Default (Windows 10)")}</option>${WINVER.map(([v, label]) => `<option value="${v}" ${st.windows_version === v ? "selected" : ""}>${label}</option>`).join("")}</select>
+      <label title="${esc(t("Open all programs in one Wine desktop window"))}">${t("Virtual desktop")}</label><div class="inline"><input type="checkbox" id="vd" ${st.virtual_desktop ? "checked" : ""}>
         ${sizeField(st.virtual_desktop, ds)}</div>
-      <label>${t("缩放（DPI）")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}" ${st.dpi === v ? "selected" : ""}>${label}${v ? t("（{0}）", v) : ""}</option>`).join("")}
+      <label>${t("Scaling (DPI)")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}" ${st.dpi === v ? "selected" : ""}>${label}${v ? t("({0})", v) : ""}</option>`).join("")}
         ${st.dpi && !DPIS().some(([v]) => v === st.dpi) ? `<option value="${st.dpi}" selected>${st.dpi}</option>` : ""}</select>
-      <label title="${esc(LOCALE_NOTE())}">${t("区域")}</label>${localeField(st.locale)}
-      <label title="${esc(pkg ? t("界面缺的字用 Noto 字体补齐，用这个应用自己的字体库") : FONTS_NOTE())}">${t("字体")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core)}
-      <label title="${esc(ADDONS_NOTE())}">${t("组件")}</label>${addonField(st.gecko, st.mono)}
-      ${pkg ? "" : `<label title="${esc(t("侧栏和标题里显示的图标；可以用 emoji，也可以用这个 prefix 里某个应用的图标"))}">${t("图标")}</label>${iconField(rowOf(name))}`}
+      <label title="${esc(LOCALE_NOTE())}">${t("Locale")}</label>${localeField(st.locale)}
+      <label title="${esc(pkg ? t("Characters the UI lacks come from Noto fonts, in this app's own font library") : FONTS_NOTE())}">${t("Fonts")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core)}
+      <label title="${esc(ADDONS_NOTE())}">${t("Components")}</label>${addonField(st.gecko, st.mono)}
+      ${pkg ? "" : `<label title="${esc(t("The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps"))}">${t("Icon")}</label>${iconField(rowOf(name))}`}
     </div>
     <div id="e" class="err"></div>
-    <div class="row"><button id="c">${t("取消")}</button><button id="s" class="primary">${t("保存并应用")}</button></div>`, (d) => {
+    <div class="row"><button id="c">${t("Cancel")}</button><button id="s" class="primary">${t("Save and apply")}</button></div>`, (d) => {
     wireLocale(d);
     wireFonts(d, name);
     wireSize(d);
@@ -1627,28 +1627,28 @@ const memText = (kb) => kb >= 1024 ? `${Math.round(kb / 1024)} MB` : `${kb} KB`;
 function procs(name) {
   const picked = new Set(); // pids
   let list = [], showSys = false, timer, gen = 0, seen = "";
-  dialog(`<div class="row" style="justify-content:space-between"><b>${t("{0}：进程管理", esc(label(name)))}</b>
-      <label class="inline"><input type="checkbox" id="sys">${t("显示 Wine 系统进程")}</label></div>
-    <div class="meta">${t("禁止运行会把程序名写进 DLL 覆盖并设为禁用，Wine 不会再启动它。")}</div>
-    <div class="vlist" id="pl"><div class="empty" style="padding:10px">${t("读取中…")}</div></div>
+  dialog(`<div class="row" style="justify-content:space-between"><b>${t("{0}: processes", esc(label(name)))}</b>
+      <label class="inline"><input type="checkbox" id="sys">${t("Show Wine system processes")}</label></div>
+    <div class="meta">${t("Blocking writes the program's name into the DLL overrides as disabled, and Wine will not start it again.")}</div>
+    <div class="vlist" id="pl"><div class="empty" style="padding:10px">${t("Loading…")}</div></div>
     <div id="bl"></div>
     <div class="row"><span class="meta" id="cnt"></span><span style="flex:1"></span>
-      <button id="c">${t("关闭")}</button><button id="blk">${t("禁止运行")}</button><button id="end" class="primary">${t("结束进程")}</button></div>`, (d) => {
+      <button id="c">${t("Close")}</button><button id="blk">${t("Block")}</button><button id="end" class="primary">${t("End process")}</button></div>`, (d) => {
     d.addEventListener("close", () => { gen++; clearTimeout(timer); load(); }, { once: true });
     d.querySelector("#c").onclick = () => d.close();
     const chosen = () => list.filter((p) => picked.has(p.pid));
     const sync = () => {
       const s = chosen();
-      d.querySelector("#cnt").textContent = s.length ? t("已选 {0} 个", s.length) : "";
+      d.querySelector("#cnt").textContent = s.length ? t("{0} selected", s.length) : "";
       d.querySelector("#end").disabled = !s.length;
       d.querySelector("#blk").disabled = !s.length || s.some((p) => p.system);
     };
     const render = () => {
       const rows = list.filter((p) => showSys || !p.system || picked.has(p.pid));
       d.querySelector("#pl").innerHTML = rows.map((p) => `<label class="vrow"><input type="checkbox" value="${p.pid}" ${picked.has(p.pid) ? "checked" : ""}>
-        <code>${esc(p.name)}</code><span class="t">${p.system ? `<small>${t("Wine 系统进程")}</small>` : ""}</span>
+        <code>${esc(p.name)}</code><span class="t">${p.system ? `<small>${t("Wine system process")}</small>` : ""}</span>
         <small>PID ${p.pid}</small><small style="min-width:64px;text-align:right">${memText(p.memory)}</small></label>`).join("")
-        || `<div class="empty" style="padding:10px">${t("没有正在运行的程序")}</div>`;
+        || `<div class="empty" style="padding:10px">${t("No programs running")}</div>`;
       d.querySelectorAll("#pl input").forEach((i) => i.onchange = () => { i.checked ? picked.add(+i.value) : picked.delete(+i.value); sync(); });
       sync();
     };
@@ -1667,26 +1667,26 @@ function procs(name) {
     const blocked = async () => {
       let bl = [];
       try { bl = await call("Blocked", name); } catch (e) { fail(e); }
-      d.querySelector("#bl").innerHTML = bl.length ? `<div class="meta" style="margin:4px 0 10px;gap:6px">${t("已禁止运行：")}${bl.map((n) =>
-        `<span class="tag">${esc(n)} <a href="#" data-ub="${esc(n)}" title="${t("允许运行")}">×</a></span>`).join("")}</div>` : "";
+      d.querySelector("#bl").innerHTML = bl.length ? `<div class="meta" style="margin:4px 0 10px;gap:6px">${t("Blocked: ")}${bl.map((n) =>
+        `<span class="tag">${esc(n)} <a href="#" data-ub="${esc(n)}" title="${t("Allow to run")}">×</a></span>`).join("")}</div>` : "";
       d.querySelectorAll("[data-ub]").forEach((a) => a.onclick = async (ev) => {
         ev.preventDefault();
-        try { await call("Block", name, [a.dataset.ub], false); toast(t("已允许 {0} 运行", a.dataset.ub)); } catch (e) { fail(e); }
+        try { await call("Block", name, [a.dataset.ub], false); toast(t("{0} may run again", a.dataset.ub)); } catch (e) { fail(e); }
         blocked();
       });
     };
     d.querySelector("#sys").onchange = (ev) => { showSys = ev.target.checked; seen = ""; render(); };
     d.querySelector("#end").onclick = async () => {
       const s = chosen();
-      if (s.some((p) => p.system) && !await ask(t("结束 Wine 系统进程可能让这个 prefix 里的程序全部退出。继续？"))) return;
+      if (s.some((p) => p.system) && !await ask(t("Ending a Wine system process may close every program in this prefix. Continue?"))) return;
       try { await call("EndProcesses", name, s.map((p) => p.pid)); } catch (e) { fail(e); }
       picked.clear(); refresh(500); refreshRuns(name, 1500);
     };
     d.querySelector("#blk").onclick = async () => {
       const s = chosen();
       const names = [...new Set(s.map((p) => p.name.toLowerCase()))];
-      if (!await ask(t("禁止 {0} 运行？正在运行的会被结束，以后也不会再启动。可以在这里恢复。", names.join(t("、"))))) return;
-      try { await call("Block", name, names, true); toast(t("已禁止 {0}", names.join(t("、")))); } catch (e) { fail(e); }
+      if (!await ask(t("Block {0}? Running copies are ended and it will not start again. You can undo this here.", names.join(listSeparator())))) return;
+      try { await call("Block", name, names, true); toast(t("Blocked {0}", names.join(listSeparator()))); } catch (e) { fail(e); }
       picked.clear(); refresh(500); blocked();
     };
     refresh(); blocked();
@@ -1694,13 +1694,13 @@ function procs(name) {
 }
 
 async function deps(name) {
-  dialog(`<b>${t("{0} 的依赖", esc(label(name)))}</b>
-    <div class="meta">${t("用 winetricks 安装，已装的会跳过，装上后无法卸载。说明见 {0}。", `<a href="#" id="wtl">winetricks</a>`)}</div>
-    <input id="q" placeholder="${t("搜索 verb 或说明")}" autofocus autocomplete="off" spellcheck="false">
-    <div class="vlist" id="vl"><div class="empty" style="padding:10px">${t("读取 winetricks 列表…")}</div></div>
-    <input id="extra" placeholder="${t("列表里没有的 verb，空格分隔")}">
+  dialog(`<b>${t("Dependencies of {0}", esc(label(name)))}</b>
+    <div class="meta">${t("Installed with winetricks; installed ones are skipped and cannot be uninstalled. See {0}.", `<a href="#" id="wtl">winetricks</a>`)}</div>
+    <input id="q" placeholder="${t("Search verbs or descriptions")}" autofocus autocomplete="off" spellcheck="false">
+    <div class="vlist" id="vl"><div class="empty" style="padding:10px">${t("Reading the winetricks list…")}</div></div>
+    <input id="extra" placeholder="${t("Verbs not in the list, separated by spaces")}">
     <div id="e" class="err"></div>
-    <div class="row"><span class="meta" id="cnt"></span><span style="flex:1"></span><button id="c">${t("取消")}</button><button id="s" class="primary">${t("保存并应用")}</button></div>`, async (d) => {
+    <div class="row"><span class="meta" id="cnt"></span><span style="flex:1"></span><button id="c">${t("Cancel")}</button><button id="s" class="primary">${t("Save and apply")}</button></div>`, async (d) => {
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#wtl").onclick = (ev) => { ev.preventDefault(); call("OpenURL", WINETRICKS_URL).catch(fail); };
     let st;
@@ -1713,13 +1713,13 @@ async function deps(name) {
     const byVerb = Object.fromEntries(st.verbs.map((v) => [v.verb, v]));
     const row = (verb, text, by) => `<label class="vrow"><input type="checkbox" value="${esc(verb)}" ${want.has(verb) ? "checked" : ""}>
       <code>${esc(verb)}</code><span class="t" title="${esc(text)}">${esc(text)}</span>
-      ${done.has(verb) ? `<small class="ok">${t("已安装")}</small>` : by ? `<small>${esc(by)}</small>` : ""}</label>`;
+      ${done.has(verb) ? `<small class="ok">${t("Installed")}</small>` : by ? `<small>${esc(by)}</small>` : ""}</label>`;
     // Groups fold; the long lists start folded. A search opens every group
     // with a match, and folding while searching is not remembered.
     const folded = new Set(["dlls", "fonts"]);
     let q = "";
     const group = (key, title, rows) => rows.length
-      ? `<details data-g="${key}" ${q || !folded.has(key) ? "open" : ""}><summary>${title}${t("（{0}）", rows.length)}</summary>${rows.join("")}</details>` : "";
+      ? `<details data-g="${key}" ${q || !folded.has(key) ? "open" : ""}><summary>${title}${t("({0})", rows.length)}</summary>${rows.join("")}</details>` : "";
     d.querySelector("#vl").addEventListener("toggle", (ev) => {
       if (q) return;
       const g = ev.target.dataset.g;
@@ -1728,20 +1728,20 @@ async function deps(name) {
     const render = () => {
       q = d.querySelector("#q").value.trim().toLowerCase();
       const hit = (...xs) => !q || xs.some((x) => (x || "").toLowerCase().includes(q));
-      const com = st.common.filter((c) => hit(c.verb, c.note, byVerb[c.verb]?.title))
-        .map((c) => row(c.verb, c.note + (c.slow ? t("（慢）") : ""), ""));
+      const com = st.common.filter((c) => hit(c.verb, t(c.note), c.note, byVerb[c.verb]?.title))
+        .map((c) => row(c.verb, t(c.note) + (c.slow ? t("(slow)") : ""), ""));
       const list = (cat) => st.verbs.filter((v) => v.category === cat && hit(v.verb, v.title, v.by)).map((v) => row(v.verb, v.title, v.by));
-      const html = (want.size && !q ? group("want", t("已选"), [...want].map((v) => row(v, byVerb[v].title, byVerb[v].by))) : "") +
-        group("common", t("常用"), com) + group("dlls", t("DLL 与运行库"), list("dlls")) + group("fonts", t("字体"), list("fonts"));
-      d.querySelector("#vl").innerHTML = html || `<div class="empty" style="padding:10px">${t("没有匹配的 verb")}</div>`;
-      d.querySelector("#cnt").textContent = t("已选 {0} 个", want.size);
+      const html = (want.size && !q ? group("want", t("Selected"), [...want].map((v) => row(v, byVerb[v].title, byVerb[v].by))) : "") +
+        group("common", t("Common"), com) + group("dlls", t("DLLs and runtimes"), list("dlls")) + group("fonts", t("Fonts"), list("fonts"));
+      d.querySelector("#vl").innerHTML = html || `<div class="empty" style="padding:10px">${t("No matching verbs")}</div>`;
+      d.querySelector("#cnt").textContent = t("{0} selected", want.size);
     };
     // A verb shows in more than one group: its boxes move together.
     d.querySelector("#vl").addEventListener("change", (ev) => {
       const v = ev.target.value;
       ev.target.checked ? want.add(v) : want.delete(v);
       d.querySelectorAll(`.vrow input[value="${CSS.escape(v)}"]`).forEach((i) => i.checked = ev.target.checked);
-      d.querySelector("#cnt").textContent = t("已选 {0} 个", want.size);
+      d.querySelector("#cnt").textContent = t("{0} selected", want.size);
     });
     d.querySelector("#q").oninput = render;
     render();
@@ -1755,41 +1755,41 @@ async function deps(name) {
 
 async function install(name) {
   const run = await call("Running", name);
-  if (run) { toast(t("这个 prefix 有任务在跑，请稍后再试。"), true); return; }
+  if (run) { toast(t("This prefix has a task running; try again shortly."), true); return; }
   // While a package runs, a program from here would start in its sandbox,
   // which may not see the file picked.
   const row = rowOf(name);
   if (isPkg(row) && row.package.running) {
-    dialog(`<b>${t("{0} 正在运行", esc(row.label))}</b><div class="meta">${t("先关闭这个应用，再运行安装程序。")}</div>
-      <div class="row"><button id="c" class="primary">${t("知道了")}</button></div>`, (d) => d.querySelector("#c").onclick = () => d.close());
+    dialog(`<b>${t("{0} is running", esc(row.label))}</b><div class="meta">${t("Close the app first, then run the installer.")}</div>
+      <div class="row"><button id="c" class="primary">${t("Got it")}</button></div>`, (d) => d.querySelector("#c").onclick = () => d.close());
     return;
   }
   let path;
   try { path = await call("PickInstaller"); } catch (e) { return; }
   if (!path) return;
   try { await call("RunInstaller", name, path); } catch (e) { fail(e); return; }
-  $("#task").innerHTML = `<div class="task"><b>${t("程序已启动")}</b><div class="meta">${esc(tilde(path))}<br>${t("安装完成后，点“添加应用”选择主程序。")}</div></div>`;
+  $("#task").innerHTML = `<div class="task"><b>${t("Program started")}</b><div class="meta">${esc(tilde(path))}<br>${t("After installing, use Add app to pick the main program.")}</div></div>`;
   setTimeout(() => showRuns(name), 3000);
 }
 
 async function addApp(name) {
-  dialog(`<b>${t("添加应用")}</b><div class="meta">${t("从开始菜单和 C 盘找到的程序")}</div>
-    <div class="plist" id="pl"><div class="empty">${t("扫描中…")}</div></div>
-    <div class="row"><button id="br">${t("浏览 C 盘")}</button><span style="flex:1"></span><button id="c">${t("关闭")}</button></div>`, async (d) => {
+  dialog(`<b>${t("Add app")}</b><div class="meta">${t("Programs found in the Start Menu and on drive C")}</div>
+    <div class="plist" id="pl"><div class="empty">${t("Scanning…")}</div></div>
+    <div class="row"><button id="br">${t("Browse drive C")}</button><span style="flex:1"></span><button id="c">${t("Close")}</button></div>`, async (d) => {
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#br").onclick = () => browse(d, name, "C:\\");
     const progs = await call("Programs", name);
     d.querySelector("#pl").innerHTML = progs.map((pr, i) => `<div class="prow">${pr.icon ? `<img src="${pr.icon}">` : `<span class="ph"></span>`}
-      <div class="grow"><b>${esc(pr.name)}</b> <span class="tag">${pr.from === "start-menu" ? t("开始菜单") : t("扫描")}</span><div class="sub">${esc(pr.exe)} ${esc(pr.args || "")}</div></div>
-      <button data-i="${i}">${t("添加")}</button></div>`).join("") || `<div class="empty">${t("没找到程序。用“浏览 C 盘”手动选。")}</div>`;
+      <div class="grow"><b>${esc(pr.name)}</b> <span class="tag">${pr.from === "start-menu" ? t("Start Menu") : t("Found by scan")}</span><div class="sub">${esc(pr.exe)} ${esc(pr.args || "")}</div></div>
+      <button data-i="${i}">${t("Add")}</button></div>`).join("") || `<div class="empty">${t("No programs found. Use Browse drive C to pick one by hand.")}</div>`;
     d.querySelectorAll("[data-i]").forEach((b) => b.onclick = () => doAdd(d, name, progs[+b.dataset.i]));
   });
 }
 
 async function doAdd(d, name, prog) {
-  const v = await askForm(t("添加应用"), [
-    { label: t("应用名称（菜单里显示的名字）"), value: prog.name },
-    { label: t("启动参数"), value: prog.args || "", note: t("按 Windows 命令行写，带空格的参数用双引号括起来；留空则不带参数。") },
+  const v = await askForm(t("Add app"), [
+    { label: t("App name (shown in menus)"), value: prog.name },
+    { label: t("Arguments"), value: prog.args || "", note: t("Written as a Windows command line: quote an argument that has spaces. Leave empty for none.") },
   ]);
   if (!v || !v[0]) return;
   const [label, args] = v;
@@ -1799,7 +1799,7 @@ async function doAdd(d, name, prog) {
 
 // browse lists a drive_c folder in the dialog; act is what a program's
 // button does (adding it as an app, unless told otherwise).
-async function browse(d, name, path, act = { label: t("添加"), fn: (e) => doAdd(d, name, { name: e.name.replace(/\.exe$/i, ""), exe: e.path, from: "manual" }) }) {
+async function browse(d, name, path, act = { label: t("Add"), fn: (e) => doAdd(d, name, { name: e.name.replace(/\.exe$/i, ""), exe: e.path, from: "manual" }) }) {
   let ents;
   try { ents = await call("Browse", name, path); } catch (e) { fail(e); return; }
   const up = path.replace(/\\[^\\]+\\?$/, "") || "C:";
@@ -1813,10 +1813,10 @@ async function browse(d, name, path, act = { label: t("添加"), fn: (e) => doAd
 
 // followOptions are the pickers' "always the newest" entries: a source's
 // id, which cellar.toml then names instead of a release.
-const followOptions = (cur) => (env.follow || []).map((f) => `<option value="${esc(f.id)}" ${cur === f.id ? "selected" : ""}>${esc(t("{0}（始终最新，现为 {1}）", t(f.name), f.version || f.target))}</option>`).join("");
+const followOptions = (cur) => (env.follow || []).map((f) => `<option value="${esc(f.id)}" ${cur === f.id ? "selected" : ""}>${esc(t("{0} (always the newest, now {1})", f.name, f.version || f.target))}</option>`).join("");
 
 // runnerLabel is a runner as the runner pickers list it.
-const runnerLabel = (r) => `${esc(r.name)} — ${esc(r.version)}${r.problems && r.problems.length ? t("（{0}）", t("⚠ 缺 32 位支持")) : ""}`;
+const runnerLabel = (r) => `${esc(r.name)} — ${esc(r.version)}${r.problems && r.problems.length ? t("({0})", t("⚠ 32-bit support missing")) : ""}`;
 
 // runnerField picks a prefix's runner; "" follows the default, so the
 // prefix moves along when the default changes. A runner the file names but
@@ -1824,10 +1824,10 @@ const runnerLabel = (r) => `${esc(r.name)} — ${esc(r.version)}${r.problems && 
 function runnerField(cur) {
   const def = env.runners.find((r) => r.default);
   const gone = cur && !env.runners.some((r) => r.name === cur) && !(env.follow || []).some((f) => f.id === cur);
-  return `<select id="rn"><option value="">${def ? t("默认（{0}）", runnerLabel(def)) : t("默认")}</option>
+  return `<select id="rn"><option value="">${def ? t("Default ({0})", runnerLabel(def)) : t("Default")}</option>
     ${followOptions(cur)}
     ${env.runners.map((r) => `<option value="${esc(r.name)}" ${cur === r.name ? "selected" : ""}>${runnerLabel(r)}</option>`).join("")}
-    ${gone ? `<option value="${esc(cur)}" selected>${esc(t("{0} 未找到", cur))}</option>` : ""}</select>`;
+    ${gone ? `<option value="${esc(cur)}" selected>${esc(t("{0} not found", cur))}</option>` : ""}</select>`;
 }
 
 // newPrefix asks for a name and the settings dialog's fields.
@@ -1835,20 +1835,20 @@ async function newPrefix() {
   if (!env.runners.length) { openSettings("runner"); return; }
   let pr, ds;
   try { [pr, ds] = await Promise.all([call("Prefs"), call("DesktopSizes")]); } catch (e) { fail(e); return; }
-  dialog(`<b>${t("新建 prefix")}</b>
+  dialog(`<b>${t("New prefix")}</b>
     <div class="form">
-      <label>${t("名称")}</label><input id="n" placeholder="${t("例如 wechat")}">
+      <label>${t("Name")}</label><input id="n" placeholder="${t("For example, wechat")}">
       <label>runner</label>${runnerField("")}
-      <label>${t("Windows 版本")}</label><select id="wv"><option value="">${t("默认（Windows 10）")}</option>${WINVER.map(([v, label]) => `<option value="${v}">${label}</option>`).join("")}</select>
-      <label title="${esc(t("程序都开在一个 Wine 桌面窗口里"))}">${t("虚拟桌面")}</label><div class="inline"><input type="checkbox" id="vd">
+      <label>${t("Windows version")}</label><select id="wv"><option value="">${t("Default (Windows 10)")}</option>${WINVER.map(([v, label]) => `<option value="${v}">${label}</option>`).join("")}</select>
+      <label title="${esc(t("Open all programs in one Wine desktop window"))}">${t("Virtual desktop")}</label><div class="inline"><input type="checkbox" id="vd">
         ${sizeField("", ds)}</div>
-      <label>${t("缩放（DPI）")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}">${label}${v ? t("（{0}）", v) : ""}</option>`).join("")}</select>
-      <label title="${esc(LOCALE_NOTE())}">${t("区域")}</label>${localeField(env.host_locale)}
-      <label title="${esc(FONTS_NOTE())}">${t("字体")}</label>${fontField(env.default_font_sets, "", pr.fonts.core)}
-      <label title="${esc(ADDONS_NOTE())}">${t("组件")}</label>${addonField(false, false)}
-      <label title="${esc(t("侧栏和标题里显示的图标；可以用 emoji，也可以用这个 prefix 里某个应用的图标"))}">${t("图标")}</label>${iconField({ icon: "", apps: [] })}
+      <label>${t("Scaling (DPI)")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}">${label}${v ? t("({0})", v) : ""}</option>`).join("")}</select>
+      <label title="${esc(LOCALE_NOTE())}">${t("Locale")}</label>${localeField(env.host_locale)}
+      <label title="${esc(FONTS_NOTE())}">${t("Fonts")}</label>${fontField(env.default_font_sets, "", pr.fonts.core)}
+      <label title="${esc(ADDONS_NOTE())}">${t("Components")}</label>${addonField(false, false)}
+      <label title="${esc(t("The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps"))}">${t("Icon")}</label>${iconField({ icon: "", apps: [] })}
     </div>
-    <div id="e" class="err"></div><div class="row"><button id="c">${t("取消")}</button><button id="k" class="primary">${t("创建")}</button></div>`, (d) => {
+    <div id="e" class="err"></div><div class="row"><button id="c">${t("Cancel")}</button><button id="k" class="primary">${t("Create")}</button></div>`, (d) => {
     d.querySelector("#c").onclick = () => d.close();
     // The region decides CJK until the boxes are touched.
     let touched = false;
@@ -1870,9 +1870,9 @@ async function newPrefix() {
         windows_version: d.querySelector("#wv").value, virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value,
         gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked }; }
       catch (e) { d.querySelector("#e").textContent = e.message || e; return; }
-      k.disabled = true; k.textContent = t("创建中…");
+      k.disabled = true; k.textContent = t("Creating…");
       try { const id = await call("Create", n, st, readIcon(d)); sel = n; d.close(); await load(); if (id) watchTask(n, id); }
-      catch (e) { d.querySelector("#e").textContent = e.message || e; k.disabled = false; k.textContent = t("创建"); }
+      catch (e) { d.querySelector("#e").textContent = e.message || e; k.disabled = false; k.textContent = t("Create"); }
     };
   });
 }
@@ -1920,8 +1920,8 @@ async function autoUpdateRunners() {
   if (!id) return;
   if (onTab("runner")) return watchRunnerTask(id);
   const task = await followRunnerTask(id);
-  if (task.error && task.error !== "canceled") toast(t("runner 自动更新失败：{0}", task.error.split("\n")[0]), true);
-  else if (!task.error && task.lines.at(-1) && !task.lines.at(-1).startsWith(t("已是最新"))) { toast(task.lines.at(-1)); await load(); }
+  if (task.error && task.error !== "canceled") toast(t("Runner update failed: {0}", task.error.split("\n")[0]), true);
+  else if (!task.error && task.lines.at(-1) && !task.lines.at(-1).startsWith(t("Up to date"))) { toast(task.lines.at(-1)); await load(); }
 }
 </script>
 </body>

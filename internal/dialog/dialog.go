@@ -28,6 +28,7 @@ import (
 
 	"github.com/jing2uo/cellar/internal/dialog/proto"
 	"github.com/jing2uo/cellar/internal/reconcile"
+	"github.com/jing2uo/cellar/locales/cli"
 )
 
 // ShowAfter is how long the window waits to appear: an apply done by then
@@ -74,7 +75,7 @@ func Open(app string) (*Dialog, error) {
 	}
 	defer cleanup()
 	d := &Dialog{
-		text:     words(zh(), app),
+		text:     words(cli.Lang(), app),
 		details:  map[reconcile.StageID]*rowText{},
 		canceled: make(chan struct{}),
 		closed:   make(chan struct{}),
@@ -308,16 +309,12 @@ func (d *Dialog) Fail(err error, rerun string) {
 // being set up, so a launch that takes minutes does not look like nothing
 // happened. Without notify-send, a line on stderr only.
 func Notify(app string) {
-	t := words(zh(), app)
+	t := words(cli.Lang(), app)
 	fmt.Fprintln(os.Stderr, "cellar:", t.title+";", t.notice)
 	if p, err := exec.LookPath("notify-send"); err == nil {
 		exec.Command(p, "--icon", "dialog-information", t.title, t.notice).Run()
 	}
 }
-
-// zh: the window speaks Chinese, by the rule of cellar's other messages
-// (packaged.go's alertNoWine).
-func zh() bool { return strings.HasPrefix(os.Getenv("LANG"), "zh") }
 
 // helper is the embedded gtkdialog for this architecture, unpacked.
 func helper() ([]byte, error) {

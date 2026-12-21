@@ -44,6 +44,7 @@ import (
 	"syscall"
 
 	"github.com/jing2uo/cellar/internal/store"
+	"github.com/jing2uo/cellar/locales/cli"
 )
 
 type role int
@@ -395,10 +396,7 @@ func maintain(prefix string, nb bool) (release func(), err error) {
 // noticeWaiting tells the user, started from the menu with no terminal,
 // why the app does not open yet.
 func noticeWaiting() {
-	title, text := "Cellar is working on this app", "It opens once Cellar is done."
-	if lang := os.Getenv("LANG"); len(lang) >= 2 && lang[:2] == "zh" {
-		title, text = "Cellar 正在维护这个应用", "维护完成后应用会自动打开。"
-	}
+	title, text := cli.T("Cellar is working on this app"), cli.T("It opens once Cellar is done.")
 	fmt.Fprintln(os.Stderr, "cellar:", title+";", text)
 	if p, err := exec.LookPath("notify-send"); err == nil {
 		exec.Command(p, "--icon", "dialog-information", title, text).Run()

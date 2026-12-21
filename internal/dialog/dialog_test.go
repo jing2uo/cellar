@@ -25,7 +25,7 @@ func TestRowText(t *testing.T) {
 }
 
 func TestWords(t *testing.T) {
-	zh, en := words(true, "记事本"), words(false, "Notepad++")
+	zh, en := words("zh", "记事本"), words("en", "Notepad++")
 	if zh.title != "正在准备 记事本" || en.title != "Preparing Notepad++" {
 		t.Errorf("titles %q %q", zh.title, en.title)
 	}

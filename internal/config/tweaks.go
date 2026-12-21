@@ -40,7 +40,7 @@ type TweakValue struct {
 }
 
 func onOff(vals ...TweakValue) []TweakChoice {
-	return []TweakChoice{{ID: "off", Name: "关"}, {ID: "on", Name: "开", Set: vals}}
+	return []TweakChoice{{ID: "off", Name: "Off"}, {ID: "on", Name: "On", Set: vals}}
 }
 
 const wineKey = `HKCU\Software\Wine\`
@@ -50,12 +50,12 @@ func renderer(id, name string) TweakChoice {
 }
 
 // Tweaks are the switches, in the order the GUI lists them. Names and notes
-// are the GUI's Chinese text; its i18n table has the English.
+// are English; the page translates them with t().
 var Tweaks = []Tweak{
 	{
 		ID:   "soft-render",
-		Name: "软件渲染界面",
-		Note: "WPF 和 WebView2 的界面改用 CPU 绘制：界面黑屏、白屏、闪烁时打开。只影响这两种界面，动画会更耗 CPU",
+		Name: "Software-rendered UI",
+		Note: "Draw WPF and WebView2 interfaces on the CPU: turn on when the window is black, white or flickers. Only these two kinds of interface are affected; animation costs more CPU",
 		Choices: onOff(
 			TweakValue{Key: `HKCU\Software\Microsoft\Avalon.Graphics`, Name: "DisableHWAcceleration", Value: 1},
 			TweakValue{Name: "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", Value: "--disable-gpu"},
@@ -63,23 +63,23 @@ var Tweaks = []Tweak{
 	},
 	{
 		ID:   "d3d-renderer",
-		Name: "Direct3D 后端",
-		Note: "Wine 自带的 Direct3D（wined3d）用什么绘制：画面错乱时试 Vulkan，只画 2D 的程序出问题时可以关掉 3D。装了 DXVK 的 D3D 9–11 不走这里",
+		Name: "Direct3D backend",
+		Note: "What Wine's own Direct3D (wined3d) draws with: try Vulkan when the picture is garbled, or turn 3D off when a program that draws only 2D has trouble. With DXVK installed, D3D 9–11 does not go through it",
 		Choices: []TweakChoice{
-			{ID: "default", Name: "默认（OpenGL）"},
-			renderer("gl", "OpenGL"), renderer("vulkan", "Vulkan"), renderer("no3d", "关闭 3D"),
+			{ID: "default", Name: "Default (OpenGL)"},
+			renderer("gl", "OpenGL"), renderer("vulkan", "Vulkan"), renderer("no3d", "3D off"),
 		},
 	},
 	{
 		ID:      "take-focus",
-		Name:    "焦点修复",
-		Note:    "窗口点了没反应、焦点乱跳时打开：Wine 不再响应窗口管理器的 WM_TAKE_FOCUS",
+		Name:    "Focus fix",
+		Note:    "Turn on when clicking a window does nothing or focus jumps around: Wine stops answering the window manager's WM_TAKE_FOCUS",
 		Choices: onOff(TweakValue{Key: wineKey + "X11 Driver", Name: "UseTakeFocus", Value: "N"}),
 	},
 	{
 		ID:      "crash-dialog",
-		Name:    "不弹崩溃对话框",
-		Note:    "程序崩溃时 Wine 不弹出“程序错误”对话框；崩溃信息照样写进运行记录的日志",
+		Name:    "No crash dialog",
+		Note:    `Wine shows no "Program Error" dialog when a program crashes; the crash details still go into the run's log`,
 		Choices: onOff(TweakValue{Key: wineKey + "WineDbg", Name: "ShowCrashDialog", Value: 0}),
 	},
 }

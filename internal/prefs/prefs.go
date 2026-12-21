@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/jing2uo/cellar/internal/store"
+	"github.com/jing2uo/cellar/locales"
 )
 
 // Font sources: where the font sets' fonts may come from.
@@ -34,9 +36,6 @@ const (
 
 // UI choices for the GUI; "" follows the system.
 const (
-	LangZH = "zh"
-	LangEN = "en"
-
 	ThemeLight = "light"
 	ThemeDark  = "dark"
 )
@@ -54,7 +53,7 @@ type Runners struct {
 }
 
 type UI struct {
-	Language string `toml:"language,omitempty" json:"language"` // "" | zh | en
+	Language string `toml:"language,omitempty" json:"language"` // "" | en | a locale file's code (locales.Codes)
 	Theme    string `toml:"theme,omitempty" json:"theme"`       // "" | light | dark
 	// Order is the sidebar's prefix order, as dragged; prefixes not in it
 	// follow, by name.
@@ -101,7 +100,7 @@ func Load() Prefs {
 	if p.Fonts.Core != CoreMicrosoft {
 		p.Fonts.Core = CoreLiberation
 	}
-	if p.UI.Language != LangZH && p.UI.Language != LangEN {
+	if p.UI.Language != "" && !slices.Contains(locales.Codes(), p.UI.Language) {
 		p.UI.Language = ""
 	}
 	if p.UI.Theme != ThemeLight && p.UI.Theme != ThemeDark {
@@ -124,10 +123,8 @@ func Save(p Prefs) error {
 	default:
 		return fmt.Errorf("core fonts %q (want %s or %s)", p.Fonts.Core, CoreLiberation, CoreMicrosoft)
 	}
-	switch p.UI.Language {
-	case "", LangZH, LangEN:
-	default:
-		return fmt.Errorf("language %q (want %s or %s, or empty for the system's)", p.UI.Language, LangZH, LangEN)
+	if p.UI.Language != "" && !slices.Contains(locales.Codes(), p.UI.Language) {
+		return fmt.Errorf("language %q (want one of %s, or empty for the system's)", p.UI.Language, strings.Join(locales.Codes(), ", "))
 	}
 	switch p.UI.Theme {
 	case "", ThemeLight, ThemeDark:

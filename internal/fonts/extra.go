@@ -53,14 +53,30 @@ type WindowsFont struct {
 	File     string   `json:"file,omitempty"`
 }
 
+// windowsFonts are the Windows fonts the library checks for; their names
+// are the English texts the page translates with t() (the family names in
+// Families are the real ones Windows programs ask for, untranslated).
+var windowsFonts = []WindowsFont{
+	{Name: "Microsoft YaHei", Families: []string{"Microsoft YaHei", "Microsoft YaHei UI", "微软雅黑"}},
+	{Name: "SimSun", Families: []string{"SimSun", "NSimSun", "宋体", "新宋体"}},
+}
+
+// UITexts lists the English texts fonts hands to the page for t(): the
+// names of the Windows fonts the library checks for. The i18n tests require
+// a translation for each of them in zh.js.
+func UITexts() []string {
+	var out []string
+	for _, w := range windowsFonts {
+		out = append(out, w.Name)
+	}
+	return out
+}
+
 // WindowsFonts checks the library for Microsoft YaHei and SimSun. Without
 // them cjk maps their names to Noto Sans CJK, which looks the same to most
 // programs but not to ones that check the font itself.
 func WindowsFonts() []WindowsFont {
-	out := []WindowsFont{
-		{Name: "微软雅黑", Families: []string{"Microsoft YaHei", "Microsoft YaHei UI", "微软雅黑"}},
-		{Name: "宋体", Families: []string{"SimSun", "NSimSun", "宋体", "新宋体"}},
-	}
+	out := append([]WindowsFont(nil), windowsFonts...)
 	extras := Extras()
 	for i := range out {
 		for _, x := range extras {

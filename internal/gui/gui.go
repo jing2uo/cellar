@@ -7,7 +7,6 @@ package gui
 
 import (
 	"context"
-	"embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -37,10 +36,8 @@ import (
 	"github.com/jing2uo/cellar/internal/runner"
 	"github.com/jing2uo/cellar/internal/store"
 	"github.com/jing2uo/cellar/internal/winapp"
+	"github.com/jing2uo/cellar/locales"
 )
-
-//go:embed assets
-var assets embed.FS
 
 // AppID is the Flatpak id; Wails passes it to GTK so WebKit's sandboxed
 // web process gets an a11y bus name the Flatpak portal accepts.
@@ -65,7 +62,7 @@ func Run(version, view string) error {
 		Name:        "Cellar",
 		Description: "Wine prefixes from cellar.toml",
 		Services:    []application.Service{application.NewService(svc)},
-		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(assets)},
+		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(Page())},
 		Linux:       application.LinuxOptions{ApplicationID: AppID},
 	})
 	svc.app = app
@@ -117,10 +114,13 @@ type Env struct {
 	// HostLocale and DefaultFontSets are what a new prefix starts with.
 	HostLocale      string   `json:"host_locale"`
 	DefaultFontSets []string `json:"default_font_sets"`
-	// Lang is the GUI's language (zh or en); Theme is light, dark or "" for
-	// the system's.
-	Lang  string `json:"lang"`
-	Theme string `json:"theme"`
+	// Lang is the GUI's language: en (the source), or a locale file's
+	// code under locales/ (locales.Codes). Languages are the ones the
+	// settings offer, each named in itself (locales.List). Theme is light,
+	// dark or "" for the system's.
+	Lang      string         `json:"lang"`
+	Languages []locales.Lang `json:"languages"`
+	Theme     string         `json:"theme"`
 	// AppView is how prefix pages show their apps: "" cards, list rows.
 	AppView string `json:"app_view"`
 }
@@ -138,7 +138,7 @@ func (s *Service) Env() Env {
 		Runners: infos, Default: def, Follow: follows(infos),
 		Locales: config.Locales, FontSets: config.FontSets,
 		HostLocale: config.HostLocale(), DefaultFontSets: config.DefaultFontSets(config.HostLocale()),
-		Lang: uiLang, Theme: ui.Theme, AppView: ui.AppView,
+		Lang: uiLang, Languages: locales.List(), Theme: ui.Theme, AppView: ui.AppView,
 	}
 }
 
@@ -208,27 +208,39 @@ func (s *Service) SavePrefs(p prefs.Prefs) error {
 	return nil
 }
 
-// uiLang is the language the GUI speaks, zh or en; tr picks its text.
+// uiLang is the language the GUI speaks: en (the source), or a code under
+// locales/; tr picks its text.
 var uiLang = effectiveLang(prefs.Load())
 
-// effectiveLang is the chosen language, or the system's: Chinese for a
-// zh locale, English otherwise.
+// effectiveLang is the language the GUI speaks: CELLAR_LANG when it names
+// a supported language, else the user's setting, else the system locale's
+// (LANGUAGE/LC_ALL/LC_MESSAGES/LANG, by locales.EnvCandidates), else en.
 func effectiveLang(p prefs.Prefs) string {
-	if p.UI.Language != "" {
+	codes := locales.Codes()
+	if l := os.Getenv("CELLAR_LANG"); l != "" {
+		if c := locales.Match(l, codes); c != "" {
+			return c
+		}
+	}
+	if p.UI.Language != "" && slices.Contains(codes, p.UI.Language) {
 		return p.UI.Language
 	}
-	if strings.HasPrefix(config.HostLocale(), "zh") {
-		return prefs.LangZH
+	if c := locales.MatchAny(locales.EnvCandidates(), codes); c != "" {
+		return c
 	}
-	return prefs.LangEN
+	return locales.Source
 }
 
-// tr is a message the GUI shows, in its language.
-func tr(zh, en string) string {
-	if uiLang == prefs.LangEN {
-		return en
+// tr is a message the GUI shows, in its language: key is the English
+// source text, translated through the locale file of uiLang (the key
+// itself when there is none). {0}, {1}… are filled from args, as in the
+// page's t().
+func tr(key string, args ...any) string {
+	s := key
+	if v, ok := locales.Lookup(uiLang, key); ok && v != "" {
+		s = v
 	}
-	return zh
+	return locales.Fill(s, args...)
 }
 
 // FontPacks lists the font library's packs.
@@ -250,7 +262,7 @@ func (s *Service) GetFontPack(id string) (string, error) {
 	if pk == nil {
 		return "", fmt.Errorf("no font pack %q", id)
 	}
-	return s.tasks.start(fontTask, fmt.Sprintf(tr("下载 %s", "Download %s"), pk.Name), func(log func(string)) error {
+	return s.tasks.start(fontTask, tr("Download {0}", pk.Name), func(log func(string)) error {
 		return fonts.GetPack(id, func(done, total int, file string) {
 			log(fmt.Sprintf("%d/%d %s", done, total, file))
 		})
@@ -355,7 +367,7 @@ func (s *Service) InstallRunner(id string) (string, error) {
 			},
 		})
 		if err == nil {
-			log(fmt.Sprintf(tr("已安装 %s", "Installed %s"), name))
+			log(tr("Installed {0}", name))
 		}
 		return err
 	}), nil
@@ -369,7 +381,7 @@ func (s *Service) UpdateRunners() (string, error) {
 	if t := s.tasks.running(runnerTask); t != "" {
 		return t, nil
 	}
-	return s.tasks.startCtx(runnerTask, tr("更新跟随最新的 runner", "Update followed runners"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
+	return s.tasks.startCtx(runnerTask, tr("Update followed runners"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
 		// The catalog, fresh: the apps' updates are told from it.
 		_, warns, err := runner.Available(1)
 		if err != nil {
@@ -394,7 +406,7 @@ func (s *Service) UpdateRunners() (string, error) {
 			if r.RunnerUpdate == "" {
 				continue
 			}
-			log(fmt.Sprintf(tr("%s：更新 runner %s", "%s: updating runner %s"), r.Label, r.Runner))
+			log(tr("{0}: updating runner {1}", r.Label, r.Runner))
 			if err := r.Package.UpdateRunner(ctx, log, progress); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", r.Label, pkgErr(err)))
 				continue
@@ -405,9 +417,9 @@ func (s *Service) UpdateRunners() (string, error) {
 			return ctx.Err()
 		}
 		if len(installed) == 0 && len(errs) == 0 {
-			log(tr("已是最新", "Up to date"))
+			log(tr("Up to date"))
 		} else if len(installed) > 0 {
-			log(fmt.Sprintf(tr("已更新：%s", "Updated: %s"), strings.Join(installed, ", ")))
+			log(tr("Updated: {0}", strings.Join(installed, ", ")))
 		}
 		return errors.Join(errs...)
 	}), nil
@@ -426,11 +438,11 @@ func (s *Service) PkgUpdateRunner(name string) (string, error) {
 	if id := s.tasks.running(name); id != "" {
 		return id, nil
 	}
-	return s.tasks.startCtx(name, tr("更新 runner", "Update the runner"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
+	return s.tasks.startCtx(name, tr("Update the runner"), true, func(ctx context.Context, log func(string), progress func(float64)) error {
 		if err := pk.UpdateRunner(ctx, log, progress); err != nil {
 			return pkgErr(err)
 		}
-		log(tr("完成，应用下次启动时使用新版本", "Done: the app uses it when next started"))
+		log(tr("Done: the app uses it when next started"))
 		return nil
 	}), nil
 }
@@ -612,7 +624,7 @@ func (s *Service) SetAppOrder(name string, ids []string) error {
 // for one of its apps' icons, or "" for the default.
 func (s *Service) SetPrefixIcon(name, icon string) error {
 	if _, ok, _ := s.pkgOf(name); ok {
-		return errors.New(tr("FlatPark 应用用自己的图标", "A FlatPark app shows its own icon"))
+		return errors.New(tr("A FlatPark app shows its own icon"))
 	}
 	if err := prefs.CheckIcon(icon); err != nil {
 		return err
@@ -916,7 +928,7 @@ func (s *Service) PickCellar() (string, error) {
 		}
 	}
 	dir, err := s.app.Dialog.OpenFile().
-		SetTitle(tr("选择另一个 cellar 的 prefixes 目录，或其中一个 prefix", "Choose another cellar's prefixes directory or one prefix")).
+		SetTitle(tr("Choose another cellar's prefixes directory or one prefix")).
 		SetDirectory(start).
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
@@ -926,7 +938,7 @@ func (s *Service) PickCellar() (string, error) {
 		return "", err
 	}
 	if len(importer.ScanCellar(dir)) == 0 {
-		return "", fmt.Errorf(tr("%s 里没有 prefix：选 cellar 的 prefixes 目录，或某个含 cellar.toml 的 prefix 目录", "No prefix found in %s: choose a cellar prefixes directory or a prefix directory containing cellar.toml"), dir)
+		return "", errors.New(tr("No prefix found in {0}: choose a cellar prefixes directory or a prefix directory containing cellar.toml", dir))
 	}
 	s.mu.Lock()
 	s.cellarDir = dir
@@ -975,7 +987,7 @@ func (s *Service) PickBottles() (string, error) {
 		start, _ = os.UserHomeDir()
 	}
 	dir, err := s.app.Dialog.OpenFile().
-		SetTitle(tr("选择 Bottles 的 bottles 目录，或其中一个 bottle", "Choose the Bottles bottles directory or one bottle")).
+		SetTitle(tr("Choose the Bottles bottles directory or one bottle")).
 		SetDirectory(start).
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
@@ -985,7 +997,7 @@ func (s *Service) PickBottles() (string, error) {
 		return "", err
 	}
 	if len(importer.Scan(dir)) == 0 {
-		return "", fmt.Errorf(tr("%s 里没有 bottle：选 Bottles 的 bottles 目录，或某个含 bottle.yml 的 bottle 目录", "No bottle found in %s: choose Bottles' bottles directory or a bottle directory containing bottle.yml"), dir)
+		return "", errors.New(tr("No bottle found in {0}: choose Bottles' bottles directory or a bottle directory containing bottle.yml", dir))
 	}
 	s.mu.Lock()
 	s.bottleDir = dir
@@ -1013,9 +1025,9 @@ func (s *Service) ApplyTask(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	title := tr("应用配置", "Apply configuration")
+	title := tr("Apply configuration")
 	if !p.Initialized() {
-		title = tr("初始化 prefix", "Initialize prefix")
+		title = tr("Initialize prefix")
 	}
 	return s.tasks.start(name, title, func(log func(string)) error {
 		pl, err := s.Plan(name)
@@ -1023,7 +1035,7 @@ func (s *Service) ApplyTask(name string) (string, error) {
 			return err
 		}
 		if len(pl.Changes) == 0 {
-			log(tr("prefix 已经和配置一致，不用改动", "The prefix already matches its configuration"))
+			log(tr("The prefix already matches its configuration"))
 		}
 		for _, c := range pl.Changes {
 			log(c.String())
@@ -1063,7 +1075,7 @@ func (s *Service) Delete(name string) error {
 		return errPkgDelete()
 	}
 	if s.tasks.running(name) != "" {
-		return errors.New(tr("这个 prefix 还有任务在跑，等它结束再删", "This prefix still has a running task; wait for it to finish before deleting it"))
+		return errors.New(tr("This prefix still has a running task; wait for it to finish before deleting it"))
 	}
 	p, err := store.Open(name)
 	if err != nil {
@@ -1075,10 +1087,10 @@ func (s *Service) Delete(name string) error {
 // PlanRename is what renaming the prefix would do, for the GUI to confirm.
 func (s *Service) PlanRename(name, newName string) (*appmgr.RenamePlan, error) {
 	if _, ok, _ := s.pkgOf(name); ok {
-		return nil, errors.New(tr("应用包的 prefix 以包名命名，不能改名", "A package's prefix is named after the package and cannot be renamed"))
+		return nil, errors.New(tr("A package's prefix is named after the package and cannot be renamed"))
 	}
 	if s.tasks.running(name) != "" {
-		return nil, errors.New(tr("这个 prefix 还有任务在跑，等它结束再改名", "This prefix still has a running task; wait for it to finish before renaming it"))
+		return nil, errors.New(tr("This prefix still has a running task; wait for it to finish before renaming it"))
 	}
 	p, err := store.Open(name)
 	if err != nil {
@@ -1090,7 +1102,7 @@ func (s *Service) PlanRename(name, newName string) (*appmgr.RenamePlan, error) {
 
 func renameErr(err error) error {
 	if errors.Is(err, appmgr.ErrPrefixBusy) {
-		return errors.New(tr("这个 prefix 里还有程序在运行，先结束它们再改名", "Programs still run in this prefix; end them before renaming it"))
+		return errors.New(tr("Programs still run in this prefix; end them before renaming it"))
 	}
 	return err
 }
@@ -1098,10 +1110,10 @@ func renameErr(err error) error {
 // RenamePrefix gives the prefix a new name; nothing may run in it.
 func (s *Service) RenamePrefix(name, newName string) error {
 	if _, ok, _ := s.pkgOf(name); ok {
-		return errors.New(tr("应用包的 prefix 以包名命名，不能改名", "A package's prefix is named after the package and cannot be renamed"))
+		return errors.New(tr("A package's prefix is named after the package and cannot be renamed"))
 	}
 	if s.tasks.running(name) != "" {
-		return errors.New(tr("这个 prefix 还有任务在跑，等它结束再改名", "This prefix still has a running task; wait for it to finish before renaming it"))
+		return errors.New(tr("This prefix still has a running task; wait for it to finish before renaming it"))
 	}
 	p, err := store.Open(name)
 	if err != nil {
@@ -1220,7 +1232,7 @@ func (s *Service) Dependencies(name string) (DepState, error) {
 	}
 	for _, d := range runner.Common {
 		if have[d.Verb] {
-			st.Common = append(st.Common, Dep{d.Verb, tr(d.Zh, d.En), d.Slow})
+			st.Common = append(st.Common, Dep{d.Verb, d.En, d.Slow})
 		}
 	}
 	b, _ := os.ReadFile(filepath.Join(p.Pfx, "winetricks.log"))
@@ -1264,10 +1276,10 @@ func (s *Service) PickInstaller() (string, error) {
 		dir = strings.TrimSpace(string(out))
 	}
 	return s.app.Dialog.OpenFile().
-		SetTitle(tr("选择要运行的程序（安装程序或绿色版）", "Choose a program to run (installer or portable)")).
+		SetTitle(tr("Choose a program to run (installer or portable)")).
 		SetDirectory(dir).
-		AddFilter(tr("Windows 程序 (*.exe, *.msi)", "Windows programs (*.exe, *.msi)"), "*.exe;*.msi;*.EXE;*.MSI").
-		AddFilter(tr("所有文件", "All files"), "*").
+		AddFilter(tr("Windows programs (*.exe, *.msi)"), "*.exe;*.msi;*.EXE;*.MSI").
+		AddFilter(tr("All files"), "*").
 		PromptForSingleSelection()
 }
 
@@ -1492,8 +1504,7 @@ func (s *Service) Processes(name string) ([]runner.Process, error) {
 // noAgent words runner.ErrNoAgent for the page.
 func noAgent(err error) error {
 	if errors.Is(err, runner.ErrNoAgent) {
-		return errors.New(tr("这个 prefix 的 Wine 在另一个 cellar 实例里运行（菜单启动器，或已关闭的窗口），那边没有可接管请求的进程；在那边结束程序，或等它们退出",
-			"This prefix's Wine runs in another cellar instance (a menu launcher, or a window since closed) that takes no requests; end its programs there, or wait for them to exit"))
+		return errors.New(tr("This prefix's Wine runs in another cellar instance (a menu launcher, or a window since closed) that takes no requests; end its programs there, or wait for them to exit"))
 	}
 	return err
 }
@@ -1550,8 +1561,7 @@ func (s *Service) Block(name string, names []string, block bool) error {
 		err = appmgr.Block(p, names, block)
 	}
 	if errors.Is(err, reconcile.ErrBusy) || busy(err) {
-		return errors.New(tr("已写入 cellar.toml，但还有其他改动要等程序都结束后才能应用",
-			"Written to cellar.toml, but other pending changes can be applied only once the programs end"))
+		return errors.New(tr("Written to cellar.toml, but other pending changes can be applied only once the programs end"))
 	} else if err != nil {
 		return pkgErr(err)
 	}
