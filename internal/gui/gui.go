@@ -95,6 +95,7 @@ type Service struct {
 	vmu      sync.Mutex
 	verbs    []runner.Verb            // winetricks' list, once asked
 	pkgVerbs map[string][]runner.Verb // each package's, by id
+	exeIcons sync.Map                 // exeIcon's, by exeKey
 
 	roots packages.Roots // where FlatPark wine packages are looked for
 }

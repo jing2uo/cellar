@@ -49,7 +49,7 @@ const (
 
 type Package struct {
 	ID      string `json:"id"`
-	Name    string `json:"name"`           // the .desktop's Name, in the GUI's language
+	Name    string `json:"name"`           // the metainfo's, in the GUI's language
 	Icon    string `json:"icon,omitempty"` // data: URL
 	Files   string `json:"files,omitempty"`
 	CLI     string `json:"cli,omitempty"`
@@ -134,7 +134,10 @@ func installed(r Roots, root, kind, id, lang string) (Package, bool) {
 	}
 	p := Package{ID: id, Files: files, CLI: filepath.Join(files, "extra", "cellar"),
 		Data: filepath.Join(r.Data, id, "data", "cellar"), Install: kind, State: OK}
-	p.Name = desktopName(filepath.Join(files, "share", "applications", id+".desktop"), lang)
+	p.Name = metainfoName(files, id, lang)
+	if p.Name == "" {
+		p.Name = localName(desktopEntry(filepath.Join(files, "share", "applications", id+".desktop")), lang)
+	}
 	if p.Name == "" {
 		p.Name = id
 	}
@@ -150,16 +153,15 @@ func installed(r Roots, root, kind, id, lang string) (Package, bool) {
 	return p, true
 }
 
-// desktopName is the Name of a .desktop file's [Desktop Entry] for the UI
-// language: Name[<ll>_<CC>] first, then Name[<ll>], then the plain one.
-// zh still tries Name[zh_CN] before Name[zh].
-func desktopName(path, lang string) string {
+// desktopEntry is the keys of a .desktop file's [Desktop Entry]; nil if it
+// cannot be read.
+func desktopEntry(path string) map[string]string {
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return nil
 	}
 	defer f.Close()
-	names := map[string]string{}
+	keys := map[string]string{}
 	in := false
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
@@ -169,11 +171,16 @@ func desktopName(path, lang string) string {
 			continue
 		}
 		if k, v, ok := strings.Cut(l, "="); in && ok {
-			if k = strings.TrimSpace(k); k == "Name" || strings.HasPrefix(k, "Name[") {
-				names[k] = strings.TrimSpace(v)
-			}
+			keys[strings.TrimSpace(k)] = strings.TrimSpace(v)
 		}
 	}
+	return keys
+}
+
+// localName picks the UI language's of a .desktop's Name keys:
+// Name[<ll>_<CC>] first, then Name[<ll>], then the plain one. zh still
+// tries Name[zh_CN] before Name[zh].
+func localName(names map[string]string, lang string) string {
 	var keys []string
 	add := func(k string) {
 		if !slices.Contains(keys, k) {
@@ -201,21 +208,21 @@ func desktopName(path, lang string) string {
 	return ""
 }
 
-// icon is the package's largest hicolor icon as a data: URL: scalable (an
-// SVG) first, else the PNG of the biggest size.
-func icon(files, id string) string {
+// icon is the largest hicolor icon called name in a package, as a data:
+// URL: scalable (an SVG) first, else the PNG of the biggest size.
+func icon(files, name string) string {
 	best, bestSize := "", -1
 	dirs, _ := filepath.Glob(filepath.Join(files, "share", "icons", "hicolor", "*", "apps"))
 	for _, d := range dirs {
 		size := 0
-		name := filepath.Base(filepath.Dir(d))
-		if name == "scalable" {
+		dir := filepath.Base(filepath.Dir(d))
+		if dir == "scalable" {
 			size = 1 << 30
-		} else if w, _, ok := strings.Cut(name, "x"); ok {
+		} else if w, _, ok := strings.Cut(dir, "x"); ok {
 			size, _ = strconv.Atoi(w)
 		}
 		for _, ext := range []string{".svg", ".png"} {
-			f := filepath.Join(d, id+ext)
+			f := filepath.Join(d, name+ext)
 			if exists(f) && size > bestSize {
 				best, bestSize = f, size
 			}

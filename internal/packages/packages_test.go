@@ -206,22 +206,22 @@ func TestDesktopName(t *testing.T) {
 		{"pt-PT", "Jogador (Portugal)"}, {"pt", "Jogador"}, {"zh", "播放器"}, {"zh-CN", "播放器"},
 		{"zh-TW", "播放器 (台灣)"}, {"fr", "Player"}, {"", "Player"},
 	} {
-		if got := desktopName(path, tc.lang); got != tc.want {
-			t.Errorf("desktopName(%q) = %q, want %q", tc.lang, got, tc.want)
+		if got := localName(desktopEntry(path), tc.lang); got != tc.want {
+			t.Errorf("localName(%q) = %q, want %q", tc.lang, got, tc.want)
 		}
 	}
 	// zh without Name[zh_CN] falls back to Name[zh].
 	write("Name=Player\nName[zh]=播放\n")
-	if got := desktopName(path, "zh"); got != "播放" {
-		t.Errorf("desktopName(zh) = %q, want 播放", got)
+	if got := localName(desktopEntry(path), "zh"); got != "播放" {
+		t.Errorf("localName(zh) = %q, want 播放", got)
 	}
 	// zh without Name[zh] falls back to Name; no Name[de] falls back to Name.
 	write("Name=Player\nName[de]=Spieler\n")
-	if got := desktopName(path, "zh"); got != "Player" {
-		t.Errorf("desktopName(zh) = %q, want Player", got)
+	if got := localName(desktopEntry(path), "zh"); got != "Player" {
+		t.Errorf("localName(zh) = %q, want Player", got)
 	}
-	if got := desktopName(path, "fr"); got != "Player" {
-		t.Errorf("desktopName(fr) = %q, want Player", got)
+	if got := localName(desktopEntry(path), "fr"); got != "Player" {
+		t.Errorf("localName(fr) = %q, want Player", got)
 	}
 }
 
