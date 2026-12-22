@@ -5,50 +5,49 @@
 <title>Cellar</title>
 <style>
 :root {
-  --bg: #f6f5f3; --panel: #ffffff; --side: #efedea; --line: #e2dfda;
+  --bg: #f6f5f3; --panel: #ffffff; --line: #e2dfda; --fill: rgba(31,29,26,.06); --fill2: rgba(31,29,26,.11);
   --text: #1f1d1a; --mute: #77726b; --accent: #8a2c3b; --accent-soft: #f3e6e8;
   --ok: #2f7d4f; --warn: #a86a12; --err: #b3261e; --mono: "JetBrains Mono", "Noto Sans Mono CJK SC", monospace;
 }
 /* Dark follows the system unless the settings pick a theme (data-theme). */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #1b1a19; --panel: #232220; --side: #161514; --line: #34322f;
+    --bg: #1b1a19; --panel: #232220; --line: #34322f; --fill: rgba(235,232,227,.08); --fill2: rgba(235,232,227,.14);
     --text: #ebe8e3; --mute: #9b958c; --accent: #e07a8b; --accent-soft: #3a2429;
     --ok: #6cc28f; --warn: #e0a54a; --err: #ef6b62;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #1b1a19; --panel: #232220; --side: #161514; --line: #34322f;
+  --bg: #1b1a19; --panel: #232220; --line: #34322f; --fill: rgba(235,232,227,.08); --fill2: rgba(235,232,227,.14);
   --text: #ebe8e3; --mute: #9b958c; --accent: #e07a8b; --accent-soft: #3a2429;
   --ok: #6cc28f; --warn: #e0a54a; --err: #ef6b62;
 }
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
+:root { accent-color: var(--accent); }
 html, body { margin: 0; height: 100%; }
 body {
   font: 14px/1.5 "Inter", "Noto Sans CJK SC", system-ui, sans-serif;
   background: var(--bg); color: var(--text); display: flex; overflow: hidden;
   -webkit-user-select: none; user-select: none;
 }
-aside { width: 240px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+aside { width: 240px; flex: none; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* The brand row and the bar over the content are the window's title bar
-   (titlebar.go hides GTK's): both 52px high, a little over a GNOME header
-   bar, so the brand does not sit tight under the window's top edge; they
+   (titlebar.go hides GTK's): both 64px high, over a GNOME header bar's, so
+   what is in them does not sit tight under the window's top edge; they
    drag the window (--wails-draggable). */
-.brand { height: 52px; flex: none; padding: 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
+.brand { height: 64px; flex: none; padding: 0 18px; font-weight: 650; font-size: 16px; letter-spacing: .2px; display: flex; gap: 8px; align-items: center; }
 .brand img { width: 24px; height: 24px; }
-.list { flex: 1; overflow: auto; padding: 4px 8px; }
-.group { color: var(--mute); font-size: 12px; padding: 12px 10px 4px; }
-.group.gh { display: flex; align-items: center; justify-content: space-between; padding: 14px 4px 6px 10px; font-size: 14px; font-weight: 600; color: var(--text); }
-/* The brand row's own bottom half spaces the first heading off it. */
-.list > .group.gh:first-child { padding-top: 0; margin-top: -4px; }
-.group.gh .ico { width: 18px; height: 18px; }
+.list { flex: 1; overflow: auto; padding: 2px 8px 8px; }
+.group.gh { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 4px 0 10px; margin-top: 16px; font-size: 12.5px; color: var(--mute); }
+.list > .group.gh:first-child { margin-top: 0; }
+.group.gh .ico { width: 16px; height: 16px; }
 .gadd { border: none; background: none; padding: 3px; border-radius: 6px; color: var(--mute); display: flex; line-height: 0; }
 .gadd:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
-.item { padding: 8px 10px; border-radius: 8px; cursor: default; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.item.sel { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.item { padding: 6px 9px; margin-bottom: 2px; border: 1px solid transparent; border-radius: 7px; cursor: default; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.item:hover { background: var(--fill); }
+.item.sel { background: var(--panel); border-color: var(--line); font-weight: 600; }
 .item small { color: var(--mute); font-weight: 400; }
 .item.dragging { position: fixed; z-index: 50; pointer-events: none; background: var(--panel); color: var(--accent);
   border: 1px solid var(--accent); box-shadow: 0 10px 28px rgba(0,0,0,.28); transform: scale(1.04) rotate(-1deg); }
@@ -58,41 +57,54 @@ aside { width: 240px; background: var(--side); border-right: 1px solid var(--lin
 .withico { display: flex; align-items: center; gap: 8px; }
 button.withico { gap: 6px; }
 .ico { width: 16px; height: 16px; flex: none; }
-.sys { padding: 6px 8px; border-top: 1px solid var(--line); }
+.sys { padding: 8px 8px 6px; border-top: 1px solid var(--line); }
 .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-/* The bar over the content: flat until the page scrolls under it, then a
-   line, and the page's name once its heading has gone. */
-.topbar { height: 52px; flex: none; display: flex; align-items: center; justify-content: center; position: relative;
-  padding: 0 48px; border-bottom: 1px solid transparent; transition: border-color .15s; }
+/* The bar over the content: the page's icon and name level with the brand
+   and the close button, then what the page puts beside them (its state, its
+   menu); a line shows under it once the page scrolls. */
+.topbar { height: 64px; flex: none; display: flex; align-items: center; gap: 12px;
+  padding: 0 20px 0 28px; border-bottom: 1px solid transparent; transition: border-color .15s; }
 .topbar.scrolled { border-bottom-color: var(--line); }
-.top-title { display: flex; gap: 8px; align-items: center; min-width: 0; font-size: 13.5px; font-weight: 650; white-space: nowrap;
-  opacity: 0; transform: translateY(4px); transition: opacity .15s, transform .15s; pointer-events: none; }
-.top-title span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.top-title img { width: 20px; height: 20px; object-fit: contain; flex: none; }
-.topbar.titled .top-title { opacity: 1; transform: none; }
+.topbar button { --wails-draggable: no-drag; flex: none; }
+.top-page { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.top-page h1 { min-width: 0; margin-right: 2px; font-size: 16px; font-weight: 650; white-space: nowrap; }
+.top-page h1 > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.top-page .badge { flex: none; }
+.top-note { color: var(--mute); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-page .more { margin-left: auto; width: 30px; height: 30px; padding: 0; display: grid; place-items: center; background: none; color: var(--mute); }
+.top-page .more:hover { background: var(--fill); color: var(--text); }
 /* GNOME's close button: a round grey button with a cross. */
-.winclose { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
+.winclose { width: 24px; height: 24px; padding: 0;
   border: none; border-radius: 50%; display: grid; place-items: center; color: var(--text);
   background: color-mix(in srgb, var(--text) 10%, transparent); }
 .winclose:hover { background: color-mix(in srgb, var(--text) 16%, transparent); }
 .winclose:active { background: color-mix(in srgb, var(--text) 24%, transparent); }
-main { flex: 1; min-height: 0; overflow: auto; padding: 6px 32px 28px; }
-h1 { margin: 0; font-size: 22px; font-weight: 650; }
+main { flex: 1; min-height: 0; overflow: auto; padding: 6px 28px 28px; }
+h1 { margin: 0; }
 .meta { color: var(--mute); margin-top: 4px; word-break: break-all; display: flex; gap: 14px; flex-wrap: wrap; }
-.head { flex-wrap: wrap; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
-.actions { display: flex; gap: 8px; }
+/* A prefix's facts, the first line under the bar. */
+.facts { margin: 0 0 18px; font-size: 13px; align-items: center; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 a { color: var(--accent); }
 button {
-  white-space: nowrap; font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text);
-  padding: 6px 14px; border-radius: 8px; cursor: default;
+  white-space: nowrap; font: inherit; border: 1px solid transparent; background: var(--fill); color: var(--text);
+  padding: 5px 13px; border-radius: 6px; cursor: default;
 }
-button:hover { border-color: var(--mute); }
+button:hover:where(:not(:disabled)) { background: var(--fill2); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:where(:not(:disabled)) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 button:disabled { opacity: .5; }
-section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
-section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; }
-.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-.app { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+section, .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+section { margin-bottom: 16px; }
+section h2 small { font-size: 12px; font-weight: 400; margin-left: 6px; }
+section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 10px; }
+/* A group: its heading on the page, only what it holds in a card (.card,
+   .rlist, .apps), so boxes do not nest. */
+section.group { background: none; border: none; padding: 0; margin-bottom: 26px; }
+.card + h2, .rlist + h2 { margin-top: 24px; }
+.apps > .empty { grid-column: 1 / -1; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.app { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
 .app b { font-weight: 600; }
 .app .top { display: flex; gap: 10px; align-items: center; height: 2.7em; }
 .app .top b { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; overflow-wrap: anywhere;
@@ -104,10 +116,13 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .app .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
 .app .btns button { flex: 1 1 auto; white-space: nowrap; }
 .app code { color: var(--mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The list view: one row an app, the card's parts side by side, the icon
+/* The list view: one card, one row an app, the card's parts side by side, the icon
    first and the menu last; the program's path follows the name and takes what room is left,
    short of the buttons. */
-.apps.list { grid-template-columns: 1fr; gap: 6px; }
+.apps.list { grid-template-columns: 1fr; gap: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.apps.list > .empty { border: none; }
+.apps.list .app:not(.dragging, .slot) { border: none; border-radius: 0; }
+.apps.list .app:not(.dragging, .slot, :last-child) { border-bottom: 1px solid var(--line); }
 .apps.list .app { flex-direction: row; align-items: center; gap: 14px; padding: 9px 12px 9px 14px; }
 .apps.list .app .top { display: contents; }
 .apps.list .app img { order: 0; width: 36px; height: 36px; }
@@ -117,9 +132,9 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .apps.list .app .btns { order: 3; margin-top: 0; flex: none; }
 .apps.list .app .btns button { min-width: 72px; }
 .apps.list .app .dots { order: 4; }
-.apps.list .app:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.apps.list .app:not(.dragging, .slot):hover { background: color-mix(in srgb, var(--text) 3%, var(--panel)); }
 .app .noico { display: none; }
-.apps.list .app .noico { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 8px;
+.apps.list .app .noico { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 6px;
   background: var(--accent-soft); color: var(--accent); font-weight: 650; font-size: 15px; }
 /* Dragging an app: it follows the pointer, a dashed slot marks where it
    lands, the others slide aside. */
@@ -128,12 +143,11 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .app.slot { border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
 .app.shift { transition: transform .15s ease; }
 /* The cards/list switch: two icon buttons joined. */
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
-.seg button { border: none; border-radius: 0; padding: 6px 9px; line-height: 0; color: var(--mute); background: var(--panel); }
-.seg button + button { border-left: 1px solid var(--line); }
+.seg { display: inline-flex; background: var(--fill); border-radius: 6px; overflow: hidden; flex: none; }
+.seg button { border: none; border-radius: 0; padding: 6px 9px; line-height: 0; color: var(--mute); background: none; }
 .seg button:hover { color: var(--text); }
-.seg button.on { background: var(--accent-soft); color: var(--accent); }
-.badge { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; border: 1px solid currentColor; }
+.seg button.on { background: var(--fill2); color: var(--text); }
+.badge { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, currentColor 14%, transparent); }
 .s-applied, .item small.s-applied { color: var(--ok); } .s-changed, .s-new, .item small.s-changed, .item small.s-new { color: var(--warn); } .s-error, .item small.s-error { color: var(--err); }
 .changes { font-family: var(--mono); font-size: 12px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
 .changes li { padding: 3px 0; border-bottom: 1px dashed var(--line); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -146,7 +160,7 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 #adv textarea { height: 100%; margin: 0; resize: none; }
 /* The switches: a list of rows, name and note on the left, the control
    on the right; an off/on switch makes its whole row clickable. */
-.twlist { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
+.twlist { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
 .twrow { display: flex; align-items: center; gap: 24px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
 .twrow:last-child { border-bottom: none; }
 label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
@@ -158,7 +172,7 @@ label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in sr
 .twnote { color: var(--mute); font-size: 12px; line-height: 1.5; margin-top: 2px; }
 .twnote .aside { color: var(--warn); }
 .twctl { flex: none; }
-.twctl select { width: 168px; margin: 0; background-color: var(--panel); }
+.twctl select { width: 168px; margin: 0; }
 .switch { position: relative; display: block; width: 38px; height: 22px; }
 .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .switch span { position: absolute; inset: 0; border-radius: 11px; background: var(--line); transition: background .15s; pointer-events: none; }
@@ -170,10 +184,14 @@ label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in sr
 .switch input:indeterminate + span::after { transform: translateX(8px); }
 .switch input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
 .diffbox { margin-top: 18px; }
-.diffbox .changes { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 8px 12px; }
+.diffbox .changes { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 12px; }
 .op-set, .op-link, .op-map, .op-init, .op-addons, .op-download { color: var(--ok); } .op-delete, .op-unlink, .op-unmap { color: var(--err); } .op-update { color: var(--warn); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
-td { white-space: nowrap; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+td { white-space: nowrap; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: none; }
+.runs { padding: 0; overflow: hidden; }
+.runs td:first-child { padding-left: 16px; } .runs td:last-child { padding-right: 16px; }
+.runs .empty { padding: 14px 16px; }
 /* The command takes what width is left and is cut short, not the page widened. */
 td.cmd { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 tr.run:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
@@ -181,21 +199,26 @@ tr.run:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .empty { color: var(--mute); padding: 6px 0; }
 .item.empty { padding: 8px 10px; } .item.empty:hover { background: none; }
 .err { color: var(--err); white-space: pre-wrap; }
-dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text); width: min(880px, 92vw); padding: 18px; }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); width: min(880px, 92vw); padding: 18px; }
 dialog::backdrop { background: rgba(0,0,0,.35); }
 textarea, pre.log {
   width: 100%; height: 60vh; font-family: var(--mono); font-size: 12.5px; background: var(--bg); color: var(--text);
-  border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 10px 0; resize: vertical;
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin: 10px 0; resize: vertical;
   -webkit-user-select: text; user-select: text; overflow: auto; white-space: pre;
 }
-input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; margin: 4px 0 10px; }
+input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); width: 100%; margin: 4px 0 10px; }
 /* A button with a note beside it; the note drops below when narrow. */
 .btnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .row { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .welcome { color: var(--mute); margin-top: 18vh; text-align: center; }
-.banner { border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 12px; padding: 14px 18px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.rlist { display: flex; flex-direction: column; gap: 8px; }
-.rrow { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.banner { border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); border-radius: 8px; padding: 14px 18px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+/* Rows in one card, a line between them. */
+.rlist { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+dialog .rlist { background: var(--bg); }
+.rlist:empty { display: none; }
+.rlist > .empty { padding: 14px 16px; }
+.rrow { display: flex; align-items: center; gap: 10px; padding: 11px 16px; }
+.rrow + .rrow { border-top: 1px solid var(--line); }
 .rrow .grow { flex: 1; min-width: 0; }
 .rrow .sub { color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-size: 11px; padding: 0 7px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--mute); }
@@ -203,41 +226,43 @@ input { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-
 .tag.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .tag.warn { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); }
 .warn { color: var(--warn); font-size: 12px; }
-/* Every select draws its own chevron (two gradient halves in --mute), so it
-   matches the theme instead of the toolkit's native look. */
+/* A select looks like a button with a chevron, and its list is the page's
+   own (.pop, openPop): the toolkit's popup ignores the theme. */
 select {
   appearance: none; -webkit-appearance: none; font: inherit; color: var(--text); width: 100%; margin: 4px 0 10px;
-  padding: 6px 32px 6px 11px; cursor: pointer; text-overflow: ellipsis;
-  background-color: var(--bg); border: 1px solid var(--line); border-radius: 8px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--mute) 50%), linear-gradient(135deg, var(--mute) 50%, transparent 50%);
-  background-position: calc(100% - 17px) 52%, calc(100% - 12px) 52%; background-size: 5px 5px; background-repeat: no-repeat;
-  transition: border-color .15s, box-shadow .15s;
+  padding: 5px 32px 5px 12px; cursor: default; text-overflow: ellipsis;
+  border: 1px solid transparent; border-radius: 6px; background: var(--fill) no-repeat right 11px center / 12px 12px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b857c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
+  transition: background-color .15s, box-shadow .15s;
 }
-select:hover:not(:disabled) { border-color: var(--mute); }
-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-select:disabled { opacity: .5; cursor: default; }
+select:hover:not(:disabled), select[aria-expanded="true"] { background-color: var(--fill2); }
+select:focus { outline: none; }
+select:focus-visible:not([aria-expanded="true"]) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+select:disabled { opacity: .5; }
 select.compact { width: auto; margin: 0; padding-top: 3px; padding-bottom: 3px; }
-select option { background: var(--panel); color: var(--text); }
-.head .more { font-size: 18px; line-height: 1; padding: 4px 12px; flex: none; }
-/* A prefix's name and its ⋯ share a line, the ⋯ at the right whatever the
-   width; the meta wraps below them. */
-.head .grow { flex: 1; min-width: 0; }
-.titlerow { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.titlerow h1 { min-width: 0; overflow-wrap: anywhere; }
+.pop { position: fixed; z-index: 60; overflow: auto; padding: 5px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.28); font-size: 14px; font-weight: 400; }
+.popt { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 6px 10px; border-radius: 5px; cursor: default; white-space: nowrap; }
+.popt span { overflow: hidden; text-overflow: ellipsis; }
+.popt .ico { width: 14px; height: 14px; color: var(--accent); visibility: hidden; }
+.popt.cur { font-weight: 600; } .popt.cur .ico { visibility: visible; }
+.popt.on { background: var(--fill); }
+.popt.off { color: var(--mute); }
 .menu { position: fixed; z-index: 10; min-width: 190px; display: flex; flex-direction: column;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); }
 .menu[hidden] { display: none; }
 .menu button { border: none; background: none; text-align: left; padding: 7px 10px; border-radius: 6px; }
 .menu button:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .menu button.danger { color: var(--err); }
 dialog button.danger { color: var(--err); }
 .menu hr { border: none; border-top: 1px solid var(--line); margin: 4px 2px; }
-.task { border: 1px solid var(--accent); border-radius: 12px; padding: 12px 16px; margin-bottom: 16px; }
+.task { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; }
 .task pre { margin: 8px 0 0; max-height: 180px; overflow: auto; font-family: var(--mono); font-size: 11.5px; color: var(--mute); white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 .task.err { border-color: var(--err); }
 .spin { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; margin-right: 6px; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.sechead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.sechead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.sechead:last-child { margin-bottom: 0; }
 .pbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
 .pbar > div { height: 100%; background: var(--accent); transition: width .3s; }
 .rgroup { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--mute); }
@@ -252,11 +277,11 @@ dialog button.danger { color: var(--err); }
 .inline { display: flex; gap: 8px; align-items: center; }
 .inline input[type=checkbox] { width: auto; margin: 0; }
 .combo .cq { margin: 0; }
-.clist { margin-top: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.clist { margin-top: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .copt { display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; cursor: default; }
 .copt code { color: var(--mute); font-family: var(--mono); font-size: 12px; }
 .copt.cur { font-weight: 600; }
-.copt.on { background: var(--accent-soft); }
+.copt.on { background: var(--fill); }
 .clist .empty { padding: 8px 10px; }
 .fsets, .adds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
 .fsets label, .adds label { display: flex; gap: 6px; align-items: flex-start; color: var(--text); font-size: 13px; }
@@ -266,21 +291,23 @@ dialog button.danger { color: var(--err); }
 .adds small.aside { display: inline; }
 /* A row whose label carries its note as a tooltip. */
 .form > label[title] { cursor: help; text-decoration: underline dotted color-mix(in srgb, var(--mute) 50%, transparent); text-underline-offset: 3px; }
-.tabs { display: flex; gap: 4px; margin: -8px 0 16px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 4px; margin: -4px 0 20px; border-bottom: 1px solid var(--line); }
 .tabs button { border: none; background: none; border-radius: 0; padding: 8px 14px; color: var(--mute); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 /* In a dialog the tabs follow its one-line title, not a page heading. */
 dialog .tabs { margin-top: 14px; }
 table.about { border-collapse: collapse; -webkit-user-select: text; user-select: text; }
 table.about th { text-align: left; font-weight: 400; color: var(--mute); padding: 4px 24px 4px 0; white-space: nowrap; vertical-align: top; }
-table.about td { padding: 4px 0; word-break: break-all; }
+table.about td { border: none; padding: 4px 0; word-break: break-all; }
 table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.card.pair select { margin-bottom: 0; }
 .radios { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.card.radios { gap: 12px; margin: 0; }
 .radios label { display: flex; gap: 8px; align-items: flex-start; }
 .radios input { width: auto; margin: 3px 0 0; }
 .radios small { color: var(--mute); display: block; }
-.vlist { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; }
+.vlist { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
 .vlist summary { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--mute);
   background: var(--panel); border-bottom: 1px solid var(--line); cursor: default; user-select: none; }
 .vrow { display: flex; gap: 10px; align-items: baseline; padding: 4px 10px; color: var(--text); font-size: 13px; }
@@ -291,20 +318,20 @@ table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 .vrow small { color: var(--mute); white-space: nowrap; }
 .vrow small.ok { color: var(--ok); }
 .plist { max-height: 46vh; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
-.prow { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.prow { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
 .prow img, .prow .ph { width: 28px; height: 28px; object-fit: contain; flex: none; }
 .prow .grow { flex: 1; min-width: 0; } .prow .sub { color: var(--mute); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crumb { font-family: var(--mono); font-size: 12px; color: var(--mute); }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: 80vw; background: var(--text); color: var(--bg);
-  padding: 8px 16px; border-radius: 10px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: pre-wrap; z-index: 10; }
+  padding: 8px 16px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: pre-wrap; z-index: 10; }
 #toast.on { opacity: .94; } #toast.bad { background: var(--err); color: #fff; }
 #dlg2 { width: min(460px, 86vw); }
 /* FlatPark apps in the list: their own icon and name, and how they are. */
 .item .pname { min-width: 0; } .item .pname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item img.ico, h1 img.ico { object-fit: contain; } h1 img.ico { width: 26px; height: 26px; }
+.item img.ico, h1 img.ico { object-fit: contain; } h1 img.ico { width: 24px; height: 24px; }
 /* A prefix's icon as an emoji: the size of the image it stands for. */
 .emo { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; font-size: 14px; line-height: 1; font-weight: 400; }
-h1 .emo { width: 26px; height: 26px; font-size: 22px; }
+h1 .emo { width: 24px; height: 24px; font-size: 20px; }
 /* The icon picker of a prefix's settings. */
 .icons { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .icons button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; font-size: 18px; line-height: 1; }
@@ -326,8 +353,8 @@ h1 .emo { width: 26px; height: 26px; font-size: 22px; }
 </aside>
 <div class="content">
   <header class="topbar" id="top" style="--wails-draggable:drag">
-    <span class="top-title" id="top-title"></span>
-    <button class="winclose" id="winclose" style="--wails-draggable:no-drag"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+    <div class="top-page" id="top-page"></div>
+    <button class="winclose" id="winclose"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7l-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
   </header>
   <main id="main"><div class="welcome">…</div></main>
 </div>
@@ -618,32 +645,36 @@ function wireNoWine() {
   };
 }
 
+// setTop fills the bar over the content: the page's icon and name, and
+// what goes beside them.
+function setTop(icon, title, rest = "") {
+  $("#top-page").innerHTML = `<h1 class="withico">${icon}<span>${esc(title)}</span></h1>${rest}`;
+}
+
 async function renderMain() {
   if (sel === SETTINGS) return renderSettings();
   const p = prefixes.find((x) => x.name === sel);
-  if (!p) { $("#main").innerHTML = noWine() + `<div class="welcome">${t("Create a prefix to get started")}</div>`; wireNoWine(); return; }
+  if (!p) { $("#top-page").innerHTML = ""; $("#main").innerHTML = noWine() + `<div class="welcome">${t("Create a prefix to get started")}</div>`; wireNoWine(); return; }
   if (isPkg(p) && !pkgLive(p)) return renderPkgPage(p);
   const pkg = isPkg(p);
+  setTop(pkg ? pkgIcon(p) : prefixIcon(p), p.label, `<span class="badge s-${p.state}">${stateText(p.state)}</span>
+    ${(pkg ? p.package.running : p.running) ? `<span class="badge s-run">${t("Running")}</span>` : ""}
+    <button id="pmenu" class="more" title="${t("More actions")}" aria-label="${t("More actions")}"><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>`);
   $("#main").innerHTML = `
-    <div class="head">
-      <div class="grow"><div class="titlerow"><h1 class="withico">${pkg ? pkgIcon(p) : prefixIcon(p)}${esc(p.label)}</h1>
-        <button id="pmenu" class="more" title="${t("More actions")}">⋯</button></div>
-        <div class="meta"><span class="badge s-${p.state}">${stateText(p.state)}</span>
-          ${(pkg ? p.package.running : p.running) ? `<span class="badge s-run">${t("Running")}</span>` : ""}
+    <div class="meta facts">
           <span ${p.runner_target ? `title="${esc(t("Always this source's newest release, now {0}", p.runner_target))}"` : ""}>${t("runner: {0}", esc(p.runner || (pkg ? t("the app's own") : "")))}${p.runner_target ? t(" (always the newest)") : ""}</span>
           ${p.runner_update ? `<button id="rupd" class="small" title="${esc(pkg ? t("Downloads into the app's own runners; the app uses it when next started") : t("Downloads the new release; the prefix uses it when next started"))}">${t("Update to {0}", esc(p.runner_update))}</button>` : ""}<span>${t("Locale: {0}", p.locale ? esc(localeName(p.locale)) : t("Not set"))}</span>
           ${(p.font_sets || []).length ? `<span>${t("Fonts: {0}", esc(p.font_sets.map((id) => id === "core" || id === "all"
-            ? t("{0} ({1})", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(listSeparator())))}</span>` : ""}</div></div>
-    </div>
+            ? t("{0} ({1})", fontSetName(id), corePackName(p.core_pack)) : fontSetName(id)).join(listSeparator())))}</span>` : ""}</div>
     ${noWine()}${p.error ? `<section><div class="err">${esc(p.error)}</div></section>` : ""}
-    <section><div class="sechead"><h2>${t("Apps")}</h2><div class="actions"><div class="seg" id="appview"><button data-view="" class="${env.app_view ? "" : "on"}" title="${t("Cards")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button data-view="list" class="${env.app_view ? "on" : ""}" title="${t("List")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button></div><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("Processes")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("Run program")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("Add app")}</button></div></div><div class="apps ${env.app_view === "list" ? "list" : ""}" id="apps">${p.apps.map((a) => `
+    <section class="group"><div class="sechead"><h2>${t("Apps")}</h2><div class="actions"><div class="seg" id="appview"><button data-view="" class="${env.app_view ? "" : "on"}" title="${t("Cards")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button data-view="list" class="${env.app_view ? "on" : ""}" title="${t("List")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg></button></div><button id="procs" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>${t("Processes")}</button><button id="install" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>${t("Run program")}</button><button id="addapp" class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>${t("Add app")}</button></div></div><div class="apps ${env.app_view === "list" ? "list" : ""}" id="apps">${p.apps.map((a) => `
       <div class="app" data-id="${esc(a.id)}"><div class="top">${a.icon ? `<img src="${a.icon}" draggable="false">` : `<span class="noico">${esc([...a.name][0] || "?")}</span>`}<b title="${esc(a.name)}">${esc(a.name)}</b>
         <button class="dots" data-appmenu="${esc(a.id)}" title="${t("More actions")}">⋯</button></div>
       <code title="${esc(a.exe)}">${esc(a.exe)}</code>
       <div class="btns">${pkg && !env.pkg_start ? `<span class="meta" title="${esc(t("It runs in the app's own sandbox, with its own permissions"))}">${t("Start from the app menu")}</span>`
         : `<button data-app="${esc(a.id)}">${t("Launch")}</button>`}</div></div>`).join("") || `<div class="empty">${t("No apps yet. Run the installer, then add the app.")}</div>`}</div></section>
     <div id="plan"></div>
-    <section><div class="sechead"><h2>${t("Run history")}</h2><button id="clearruns" hidden>${t("Clear")}</button></div><div id="runs" class="empty">${t("Loading…")}</div></section>
+    <section class="group"><div class="sechead"><h2>${t("Run history")}</h2><button id="clearruns" hidden>${t("Clear")}</button></div><div class="card runs"><div id="runs" class="empty">${t("Loading…")}</div></div></section>
     <div id="task"></div>`;
   $("#pmenu").onclick = (ev) => {
     const r = ev.currentTarget.getBoundingClientRect();
@@ -719,8 +750,8 @@ function renderPkgPage(p) {
   const [title, note] = k.state === "orphan" ? [t("The app is uninstalled"), t("Its data is still here: {0}", esc(k.data))]
     : k.state === "not_launched" ? [t("Not started yet"), t("Start it once from the app menu; after that it can be managed here.")]
     : [t("Cannot read this app"), `<span class="err">${esc(k.error)}</span>`];
-  $("#main").innerHTML = `<div class="head"><div class="grow"><div class="titlerow"><h1 class="withico">${pkgIcon(p)}${esc(p.label)}</h1></div>
-      ${k.install ? `<div class="meta"><span>${k.install === "user" ? t("Installed for the user") : t("Installed system-wide")}</span></div>` : ""}</div></div>
+  setTop(pkgIcon(p), p.label, k.install ? `<span class="top-note">${k.install === "user" ? t("Installed for the user") : t("Installed system-wide")}</span>` : "");
+  $("#main").innerHTML = `
     <section><b>${title}</b><div class="meta">${note}</div>
       ${k.state === "orphan" ? `<div class="actions" style="margin-top:12px"><button id="odir">${t("Open directory")}</button><button id="orm">${t("Delete data")}</button></div>` : ""}</section>`;
   if (k.state !== "orphan") return;
@@ -841,6 +872,95 @@ document.addEventListener("mousedown", (e) => {
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#ctx").hidden = true; });
 window.addEventListener("blur", () => { $("#ctx").hidden = true; });
 
+// ── select lists ──────────────────────────────────────────────────────────
+// openPop shows a select's options as a list of the page's own, in the
+// theme's colours. The select stays what it is: it keeps the focus and the
+// value, and fires input and change when an option is picked.
+let pop = null; // { sel, el, at }
+function closePop() {
+  if (!pop) return;
+  pop.sel.removeAttribute("aria-expanded");
+  pop.el.remove();
+  pop = null;
+}
+function openPop(sel) {
+  closePop();
+  const el = document.createElement("div");
+  el.className = "pop"; el.setAttribute("role", "listbox");
+  el.innerHTML = [...sel.options].map((o, i) => `<div class="popt${o.selected ? " cur" : ""}${o.disabled ? " off" : ""}" role="option" aria-selected="${o.selected}" data-i="${i}"><span>${esc(o.text)}</span><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>`).join("");
+  // What is outside an open modal dialog cannot be clicked: the list goes
+  // into the dialog its select is in.
+  (sel.closest("dialog") || document.body).append(el);
+  pop = { sel, el, at: -1 };
+  sel.setAttribute("aria-expanded", "true");
+  // Below the select, or above it when there is more room there.
+  const b = sel.getBoundingClientRect(), gap = 4, edge = 8;
+  const below = innerHeight - b.bottom - gap - edge, above = b.top - gap - edge;
+  el.style.minWidth = b.width + "px"; el.style.maxWidth = innerWidth - 2 * edge + "px";
+  const up = el.offsetHeight > below && above > below;
+  el.style.maxHeight = Math.min(340, up ? above : below) + "px";
+  el.style.left = Math.max(edge, Math.min(b.left, innerWidth - el.offsetWidth - edge)) + "px";
+  el.style.top = (up ? b.top - gap - el.offsetHeight : b.bottom + gap) + "px";
+  popAt(sel.selectedIndex);
+  el.onmousemove = (ev) => { const o = ev.target.closest(".popt"); if (o) popAt(+o.dataset.i, false); };
+  el.onclick = (ev) => { const o = ev.target.closest(".popt"); if (o) popPick(+o.dataset.i); };
+}
+function popAt(i, scroll = true) {
+  const o = pop.sel.options[i];
+  if (!o || o.disabled) return;
+  pop.at = i;
+  pop.el.querySelectorAll(".popt").forEach((e, k) => e.classList.toggle("on", k === i));
+  if (scroll) pop.el.children[i].scrollIntoView({ block: "nearest" });
+}
+function popPick(i) {
+  const { sel } = pop, o = sel.options[i];
+  if (o && o.disabled) return;
+  closePop();
+  if (!o || !sel.isConnected || sel.selectedIndex === i) return;
+  sel.selectedIndex = i;
+  for (const type of ["input", "change"]) sel.dispatchEvent(new Event(type, { bubbles: true }));
+}
+document.addEventListener("mousedown", (ev) => {
+  // In the list: keep the focus on the select.
+  if (pop && pop.el.contains(ev.target)) { ev.preventDefault(); return; }
+  const was = pop && pop.sel, sel = ev.target.closest("select");
+  closePop();
+  if (!sel || sel.disabled || ev.button !== 0) return;
+  ev.preventDefault(); // the toolkit's popup
+  sel.focus({ preventScroll: true });
+  if (sel !== was) openPop(sel);
+}, true);
+document.addEventListener("keydown", (ev) => {
+  if (!pop) {
+    const sel = ev.target.closest && ev.target.closest("select");
+    if (sel && !sel.disabled && ["ArrowDown", "ArrowUp", "Enter", " "].includes(ev.key)) { ev.preventDefault(); openPop(sel); }
+    return;
+  }
+  if (ev.key === "Tab") { closePop(); return; }
+  const opts = [...pop.sel.options], step = (from, d) => {
+    for (let i = from; i >= 0 && i < opts.length; i += d) if (!opts[i].disabled) return popAt(i);
+  };
+  if (ev.key === "ArrowDown") step(pop.at + 1, 1);
+  else if (ev.key === "ArrowUp") step(pop.at < 0 ? opts.length - 1 : pop.at - 1, -1);
+  else if (ev.key === "Home") step(0, 1);
+  else if (ev.key === "End") step(opts.length - 1, -1);
+  else if (ev.key === "Enter" || ev.key === " ") { if (pop.at >= 0) popPick(pop.at); }
+  else if (ev.key === "Escape") closePop();
+  else if (ev.key.length === 1 && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    // A letter goes to the next option starting with it.
+    const n = opts.length, c = ev.key.toLowerCase();
+    for (let k = 1; k <= n; k++) {
+      const i = (pop.at + k + n) % n;
+      if (!opts[i].disabled && opts[i].text.trim().toLowerCase().startsWith(c)) { popAt(i); break; }
+    }
+  } else return;
+  ev.preventDefault(); ev.stopPropagation();
+}, true);
+// The list does not follow its select: whatever moves that closes it.
+document.addEventListener("scroll", (ev) => { if (pop && !pop.el.contains(ev.target)) closePop(); }, true);
+window.addEventListener("resize", closePop);
+window.addEventListener("blur", closePop);
+
 // ── background tasks ──────────────────────────────────────────────────────
 // applyNow starts applying before the page reloads, so the reload sees the
 // task and does not offer the changes it is applying.
@@ -910,7 +1030,7 @@ const kindTitle = (kind) => ({ legacy: t("Needs 32-bit system libraries to run 3
   win64: t("Runs 64-bit programs only") })[kind] || t("Runs 32-bit programs in WoW64 mode, without 32-bit system libraries");
 
 // importSection lists what one source (another cellar, Bottles) has to import.
-const importSection = (kind, title, note, rows, empty) => `<section><div class="sechead"><h2>${title}</h2><button data-pick="${kind}">${t("Choose directory")}</button></div>
+const importSection = (kind, title, note, rows, empty) => `<section class="group"><div class="sechead"><h2>${title}</h2><button data-pick="${kind}">${t("Choose directory")}</button></div>
       <div class="meta" style="margin-bottom:8px">${note}</div>
       <div class="rlist">${rows.map((b) => `
       <div class="rrow"><div class="grow"><b>${esc(b.name)}</b>
@@ -959,8 +1079,8 @@ const settingTabs = () => {
 };
 
 function renderSettings() {
-  $("#main").innerHTML = `<div class="head"><div><h1>${t("Settings")}</h1><div class="meta">${t("Applies to all prefixes.")}</div></div></div>
-    <div class="tabs">${settingTabs().map(([k, label]) => `<button data-tab="${k}" class="${setTab === k ? "on" : ""}">${label}</button>`).join("")}</div>
+  setTop("", t("Settings"), `<span class="top-note">${t("Applies to all prefixes.")}</span>`);
+  $("#main").innerHTML = `<div class="tabs">${settingTabs().map(([k, label]) => `<button data-tab="${k}" class="${setTab === k ? "on" : ""}">${label}</button>`).join("")}</div>
     <div id="settab"></div>`;
   document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => { setTab = b.dataset.tab; renderSettings(); });
   ({ general: renderGeneral, fonts: renderFonts, runner: renderRunners, cache: renderCache, import: renderImport })[setTab]();
@@ -1000,16 +1120,16 @@ async function renderFonts() {
     if (p.host) parts.push(p.host === p.files ? t("Available on host") : t("Available on host {0}/{1}", p.host, p.files));
     return parts.length ? parts.map((x) => `<span class="tag">${x}</span>`).join(" ") : `<span class="tag">${t("Not downloaded")}</span>`;
   };
-  $("#settab").innerHTML = `<section>
-      <div class="meta">${t("Font source")}</div>
-      <div class="radios">${fontSources().map(([v, label, note]) => `<label><input type="radio" name="src" value="${v}" ${pr.fonts.source === v ? "checked" : ""}>
+  $("#settab").innerHTML = `<section class="group">
+      <h2>${t("Font source")}</h2>
+      <div class="card radios">${fontSources().map(([v, label, note]) => `<label><input type="radio" name="src" value="${v}" ${pr.fonts.source === v ? "checked" : ""}>
         <span>${label}<small>${note}</small></span></label>`).join("")}</div>
-      <div class="meta" style="margin-top:14px">${t("Default English core fonts")} · ${t("used by prefixes that do not choose; each can in its settings")}</div>
-      <div class="rlist" style="margin-top:6px">${coreChoices().map(([v, label, note]) => { const p = corePack[v]; return `<div class="rrow">
+      <h2>${t("Default English core fonts")} <small>${t("used by prefixes that do not choose; each can in its settings")}</small></h2>
+      <div class="rlist">${coreChoices().map(([v, label, note]) => { const p = corePack[v]; return `<div class="rrow">
         <input type="radio" name="core" id="core-${v}" value="${v}" ${pr.fonts.core === v ? "checked" : ""} style="width:auto;margin:0">
         <label class="grow" for="core-${v}"><b>${label}</b> ${p ? packState(p) : ""}
           <div class="sub" title="${esc(note)}">${note}${p ? ` · ${mb(p.size)}` : ""}</div></label>${p ? packButtons(p) : ""}</div>`; }).join("")}</div>
-      <div class="meta" style="margin-top:14px">${t("More fonts")}</div>
+      <h2>${t("More fonts")}</h2>
       <div class="rlist">${packs.map((p) => `<div class="rrow"><div class="grow"><b>${esc(t(p.name))}</b> ${packState(p)}
           <div class="sub" title="${esc(t(p.note))}">${esc(t(p.note))} · ${mb(p.size)}</div></div>
         ${packButtons(p)}</div>`).join("")}${winRow}</div>
@@ -1110,7 +1230,7 @@ async function renderRunners() {
   const pr = await call("Prefs");
   if (!onTab("runner")) return;
   $("#settab").innerHTML = `${noWine()}
-    <section><h2>${t("Already installed")}</h2><div class="rlist">${env.runners.map((r) => `
+    <section class="group"><h2>${t("Already installed")}</h2><div class="rlist">${env.runners.map((r) => `
       <div class="rrow"><div class="grow"><b>${esc(r.name)}</b> ${r.default ? `<span class="tag rec">${t("Default")}</span>` : ""}
         <span class="tag">${r.source === "system" ? t("System") : t("Downloaded")}</span> <span class="tag" title="${esc(kindTitle(r.kind))}">${kindText(r.kind)}</span>
         ${(env.follow || []).some((f) => f.used && f.target === r.name) ? `<span class="tag ok" title="${esc(t("A prefix names its source, so it runs on this newest release"))}">${t("Followed")}</span>` : ""}
@@ -1119,13 +1239,13 @@ async function renderRunners() {
         ${r.source === "system" ? "" : runnerUsers(r).length
           ? `<button disabled title="${esc(t("In use by {0}; switch them to another runner first", runnerUsers(r).join(listSeparator())))}">${t("Delete")}</button>`
           : `<button data-rrm="${esc(r.name)}">${t("Delete")}</button>`}</div>`).join("") || `<div class="empty">${t("None yet")}</div>`}</div></section>
-    <section><div class="sechead"><h2>${t("Available for download")}</h2><div class="btnrow">
+    <section class="group"><div class="sechead"><h2>${t("Available for download")}</h2><div class="btnrow">
         <label class="inline" title="${esc(t("A prefix whose runner names a source (such as soda) follows its newest release; on, Cellar downloads new releases each time it starts, keeping one older"))}"><input type="checkbox" id="autoupd" ${pr.runners.auto_update ? "checked" : ""}>${t("Update followed runners automatically")}</label>
         <button id="rupdate" ${(env.follow || []).some((f) => f.used) ? "" : `disabled title="${esc(t("No prefix follows a newest release yet"))}"`}>${t("Check for updates")}</button></div></div>
-      <div id="rtask" hidden></div>
+      <div id="rtask" class="rlist" hidden></div>
       <div id="avail" class="empty">${t("Querying GitHub…")}</div></section>
-    <section><h2>${t("Add manually")}</h2>
-      <div class="btnrow"><button id="runnerdir">${t("Open runner directory")}</button>
+    <section class="group"><h2>${t("Add manually")}</h2>
+      <div class="card btnrow"><button id="runnerdir">${t("Open runner directory")}</button>
         <span class="meta">${t("Unpack a build into the runner directory; it needs bin/wine or files/bin/wine inside.")}</span></div></section>`;
   wireNoWine();
   $("#runnerdir").onclick = () => call("OpenRunnerDir").catch(fail);
@@ -1192,11 +1312,11 @@ async function renderGeneral() {
   const pr = await call("Prefs");
   if (!onTab("general")) return;
   const pick = (id, cur, opts) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-  $("#settab").innerHTML = `<section><h2>${t("Appearance and language")}</h2>
-      <div class="pair"><label>${t("Language")}${pick("uilang", pr.ui.language, [["", t("Follow the system")], ...env.languages.map((l) => [l.code, l.name])])}</label>
+  $("#settab").innerHTML = `<section class="group"><h2>${t("Appearance and language")}</h2>
+      <div class="card pair"><label>${t("Language")}${pick("uilang", pr.ui.language, [["", t("Follow the system")], ...env.languages.map((l) => [l.code, l.name])])}</label>
         <label>${t("Theme")}${pick("uitheme", pr.ui.theme, [["", t("Follow the system")], ["light", t("Light")], ["dark", t("Dark")]])}</label></div></section>
-    <section><div class="sechead"><h2>${t("About")}</h2><button id="copyinfo">${t("Copy")}</button></div>
-    <table class="about">${rows.map(([k, v, x]) => `<tr><th>${k}</th><td>${esc(v || t("Unknown"))}${x || ""}</td></tr>`).join("")}</table></section>`;
+    <section class="group"><div class="sechead"><h2>${t("About")}</h2><button id="copyinfo">${t("Copy")}</button></div>
+    <div class="card"><table class="about">${rows.map(([k, v, x]) => `<tr><th>${k}</th><td>${esc(v || t("Unknown"))}${x || ""}</td></tr>`).join("")}</table></div></section>`;
   const saveUI = async (ui) => {
     try { await call("SavePrefs", { ...pr, ui: { ...pr.ui, ...ui } }); } catch (e) { fail(e); return false; }
     return true;
@@ -1227,7 +1347,7 @@ async function renderCache() {
     const more = f.verbs.length - 6;
     return shown + (more > 0 ? ` <span class="tag" title="${esc(f.verbs.slice(6).map((v) => v.name).join(listSeparator()))}">${t("+{0} more", more)}</span>` : "");
   };
-  $("#settab").innerHTML = `<section><div class="sechead"><h2>${t("winetricks downloads")}</h2>
+  $("#settab").innerHTML = `<section class="group"><div class="sechead"><h2>${t("winetricks downloads")}</h2>
       <div class="actions"><button id="clearcache" ${files.length ? "" : "disabled"}>${t("Delete all")}</button></div></div>
     <div class="meta">${t("Installers winetricks downloaded for dependencies, shared by all prefixes: {0} in {1} files. A deleted file is downloaded again when a dependency needing it is next installed; installed dependencies are unaffected.", bytes(total), files.length)}</div>
     <div class="rlist" style="margin-top:10px">${files.length ? files.map((f, i) => `<div class="rrow"><div class="grow">
@@ -2099,22 +2219,11 @@ async function newPrefix() {
 // The title bar: the brand row and the bar over the content drag the
 // window (--wails-draggable), a double click on them maximises it, as on a
 // GNOME header bar (Wails does that only on macOS), and the bar has the
-// close button. The bar gets a line once the page scrolls under it, and the
-// page's name once its heading has scrolled away.
+// close button. The bar gets a line once the page scrolls under it.
 const draggable = (el) => getComputedStyle(el).getPropertyValue("--wails-draggable").trim() === "drag";
-function topBar() {
-  const main = $("#main"), top = $("#top"), h1 = main.querySelector("h1");
-  top.classList.toggle("scrolled", main.scrollTop > 0);
-  const gone = !!h1 && h1.getBoundingClientRect().bottom <= main.getBoundingClientRect().top;
-  top.classList.toggle("titled", gone);
-}
-function topTitle() {
-  const h1 = $("#main").querySelector("h1"), img = h1 && h1.querySelector("img");
-  $("#top-title").innerHTML = h1 ? `${img ? `<img src="${esc(img.getAttribute("src"))}" alt="">` : ""}<span>${esc(h1.textContent.trim())}</span>` : "";
-  topBar();
-}
+const topBar = () => $("#top").classList.toggle("scrolled", $("#main").scrollTop > 0);
 $("#main").addEventListener("scroll", topBar, { passive: true });
-new MutationObserver(topTitle).observe($("#main"), { childList: true });
+new MutationObserver(() => { topBar(); if (pop && !pop.sel.isConnected) closePop(); }).observe($("#main"), { childList: true });
 for (const bar of [$(".brand"), $("#top")]) {
   bar.addEventListener("dblclick", (ev) => { if (draggable(ev.target)) Window.ToggleMaximise(); });
 }
