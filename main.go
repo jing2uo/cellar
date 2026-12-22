@@ -59,6 +59,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar config <prefix> [key=value ...]   show or change settings, applied at once:
                                      runner locale fonts=core,cjk|all|none corefonts=microsoft|liberation|default
                                      winver desktop=WxH|off dpi=N|auto gecko=on|off mono=on|off
+                                     patched=ntdll,kernelbase|off (DLLs of cellar patches to run with)
   cellar deps <prefix> [add|rm <verb>...]  winetricks verbs (dlls, fonts); add installs at once
                                      (alias: winetricks)
   cellar deps common                 the verbs most programs need
@@ -66,6 +67,9 @@ const usage = `cellar - Wine prefixes from cellar.toml
   cellar fonts [list] | get <pack> | rm <pack> | policy [host-first|library-only] | core [liberation|microsoft]
                                      the font library (packs: ` + "PACKS" + `); fonts put into it by hand
                                      go to every prefix with font sets
+  cellar patches [list] | add <archive|dll>... [--wine 11.0] | rm <version>
+                                     the library of patched Wine DLLs, per Wine version, for
+                                     prefixes' patched=: a wine-patch release archive, or DLLs
   cellar logs <prefix> [--run ID] [--tail N] [--clear]
   cellar ps <prefix> [--all]         what runs in it (--all: Wine's own processes too)
   cellar kill <prefix> [<pid>|<name.exe>...]   end everything, or those
@@ -123,7 +127,7 @@ func main() {
 	}
 	cmds := map[string]func([]string) error{
 		"new": cmdNew, "create": cmdNew, "rm": cmdRm, "mv": cmdMv, "rename": cmdMv, "list": cmdList, "inspect": cmdInspect, "plan": cmdPlan,
-		"apply": cmdApply, "config": cmdConfig, "deps": cmdDeps, "winetricks": cmdDeps, "fonts": cmdFonts, "revert": cmdRevert, "run": cmdRun, "logs": cmdLogs, "kill": cmdKill, "ps": cmdPs, "block": cmdBlock,
+		"apply": cmdApply, "config": cmdConfig, "deps": cmdDeps, "winetricks": cmdDeps, "fonts": cmdFonts, "patches": cmdPatches, "revert": cmdRevert, "run": cmdRun, "logs": cmdLogs, "kill": cmdKill, "ps": cmdPs, "block": cmdBlock,
 		"desktop": cmdDesktop, "import": cmdImport, "app": cmdApp, "runner": cmdRunner,
 		"gui": func(a []string) error {
 			view := ""
@@ -719,7 +723,7 @@ func cmdApply(args []string) error {
 		return err
 	}
 	if *kill && pl.NeedsIdle() {
-		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				return err
 			}
@@ -897,7 +901,7 @@ func cmdRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return err
 	}

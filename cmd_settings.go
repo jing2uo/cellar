@@ -215,8 +215,19 @@ func setSettings(st config.Settings, sets []string) (config.Settings, error) {
 			} else {
 				st.Mono = v == "on"
 			}
+		case "patched":
+			names := []string{}
+			if v != "off" && v != "" {
+				for _, n := range strings.Split(strings.ToLower(v), ",") {
+					if filepath.Ext(n) == "" {
+						n += ".dll"
+					}
+					names = append(names, n)
+				}
+			}
+			st.PatchedDLLs = &names
 		default:
-			return st, fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono)", k)
+			return st, fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono patched)", k)
 		}
 	}
 	return st, nil
@@ -293,10 +304,67 @@ func showConfig(p *store.Prefix, st config.Settings) error {
 	addons := "on: Wine's, found unpacked or downloaded when Wine offers"
 	show("gecko", onOff(st.Gecko), addons)
 	show("mono", onOff(st.Mono), addons)
+	patched := "off"
+	if st.PatchedDLLs != nil {
+		patched = strings.Join(*st.PatchedDLLs, ",")
+	}
+	show("patched", patched, "DLLs of cellar patches to run with, or off")
 	if p.Packaged {
 		fmt.Println("\nrunner: the package's own; it cannot be changed")
 	}
 	fmt.Printf("\nchange: cellar config %s key=value ...  (applies at once; --no-apply only writes)\n", or(p.Name, "<prefix>"))
+	return nil
+}
+
+// cmdPatches is the library of patched Wine DLLs (runner/patch.go) that
+// prefixes name in patched_dlls.
+func cmdPatches(args []string) error {
+	fs := flag.NewFlagSet("patches", flag.ContinueOnError)
+	wine := fs.String("wine", "", "add: the Wine version of DLLs that do not say theirs (wine-patch's do)")
+	pos, _, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		pos = []string{"list"}
+	}
+	lib := runner.PatchLibrary()
+	switch {
+	case pos[0] == "list" && len(pos) == 1:
+		sets := runner.Patches(lib)
+		if jsonOut {
+			emit(map[string]any{"library": lib, "patches": sets})
+			return nil
+		}
+		for _, s := range sets {
+			fmt.Printf("Wine %-8s %s\n", s.Wine, strings.Join(s.Files, " "))
+			for _, w := range s.Wrong {
+				fmt.Printf("  not used: %s: %s\n", w.File, w.Reason)
+			}
+		}
+		fmt.Println("library:", lib, "(<wine version>/{i386,x86_64}-windows/*.dll; a prefix takes them with patched=<dll>,...)")
+	case pos[0] == "add" && len(pos) > 1:
+		added, err := runner.AddPatches(lib, pos[1:], *wine)
+		if err != nil {
+			return err
+		}
+		if jsonOut {
+			emit(map[string]any{"added": added})
+		} else {
+			for _, s := range added {
+				fmt.Printf("added for Wine %s: %s\n", s.Wine, strings.Join(s.Files, " "))
+			}
+		}
+	case pos[0] == "rm" && len(pos) == 2:
+		for _, s := range runner.Patches(lib) {
+			if s.Wine == pos[1] {
+				return os.RemoveAll(s.Dir)
+			}
+		}
+		return fmt.Errorf("no patched DLLs for Wine %q (cellar patches)", pos[1])
+	default:
+		return errors.New("usage: cellar patches [list] | add <wine-patch archive|dll>... [--wine 11.0] | rm <wine version>")
+	}
 	return nil
 }
 

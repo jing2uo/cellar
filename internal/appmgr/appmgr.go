@@ -331,7 +331,7 @@ func DeletePrefix(p *store.Prefix) error {
 		return fmt.Errorf("packaged prefixes are removed with their package")
 	}
 	if c, err := p.Load(); err == nil {
-		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				return err // its programs still run: keep the prefix
 			}

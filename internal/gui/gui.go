@@ -762,7 +762,7 @@ func (s *Service) CleanScan(name string) ([]cleanup.Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, _ := runner.ForPrefix(p.Pfx, c.Runner) // none: stale builtins unknown
+	r, _ := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs) // none: stale builtins unknown
 	return cleanup.Scan(p, r), nil
 }
 
@@ -779,7 +779,7 @@ func (s *Service) Clean(name string, kinds []string) ([]cleanup.Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, _ := runner.ForPrefix(p.Pfx, c.Runner)
+	r, _ := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	ks := make([]cleanup.Kind, len(kinds))
 	for i, k := range kinds {
 		ks[i] = cleanup.Kind(k)
@@ -859,6 +859,161 @@ func (s *Service) SaveConfig(name, text string) error {
 		return err
 	}
 	return appmgr.SaveConfig(s.self, p, text)
+}
+
+// PatchInfo is what the advanced settings' DLL tab shows: the library's
+// DLLs for the Wine the prefix runs on.
+type PatchInfo struct {
+	Wine      string              `json:"wine"`      // 11.0; "" when it could not be told
+	Supported bool                `json:"supported"` // the runner takes patched DLLs
+	DLLs      []PatchDLL          `json:"dlls"`
+	Wrong     []runner.WrongPatch `json:"wrong"`  // among them, but not for this Wine: not used
+	Others    []string            `json:"others"` // other Wine versions the library has DLLs for
+}
+
+// PatchDLL is one DLL by name, both builds of it.
+type PatchDLL struct {
+	Name string `json:"name"`
+	X86  bool   `json:"x86"`
+	X64  bool   `json:"x64"`
+}
+
+// patchTarget is a prefix's library of patched DLLs (a package has its own)
+// and its Wine version; ok is false for a runner that takes none.
+func (s *Service) patchTarget(name string) (library, wine string, ok bool, err error) {
+	library = runner.PatchLibrary()
+	if pk, is, err := s.pkgOf(name); is {
+		if err != nil {
+			return "", "", false, err
+		}
+		pl, err := pk.Plan()
+		if err != nil {
+			return "", "", false, pkgErr(err)
+		}
+		return filepath.Join(pk.Data, "patches"), strings.TrimPrefix(pl.Wine, "wine-"), true, nil
+	}
+	p, c, err := open(name)
+	if err != nil {
+		return "", "", false, err
+	}
+	if r, err := runner.ForPrefix(p.Pfx, c.Runner, nil); err == nil {
+		wine = strings.TrimPrefix(r.Version(), "wine-")
+		ok = r.TakesPatches()
+	}
+	return library, wine, ok, nil
+}
+
+func patchDLLs(files []string) []PatchDLL {
+	out := []PatchDLL{}
+	for _, f := range files {
+		n := strings.ToLower(filepath.Base(f))
+		i := slices.IndexFunc(out, func(d PatchDLL) bool { return d.Name == n })
+		if i < 0 {
+			i = len(out)
+			out = append(out, PatchDLL{Name: n})
+		}
+		if strings.HasPrefix(f, "i386-") {
+			out[i].X86 = true
+		} else {
+			out[i].X64 = true
+		}
+	}
+	return out
+}
+
+func (s *Service) PatchInfo(name string) (PatchInfo, error) {
+	info := PatchInfo{DLLs: []PatchDLL{}, Wrong: []runner.WrongPatch{}, Others: []string{}}
+	lib, wine, ok, err := s.patchTarget(name)
+	if err != nil {
+		return info, err
+	}
+	info.Wine, info.Supported = wine, ok
+	for _, set := range runner.Patches(lib) {
+		if set.Wine == wine {
+			info.DLLs = patchDLLs(set.Files)
+			info.Wrong = append(info.Wrong, set.Wrong...)
+		} else {
+			info.Others = append(info.Others, set.Wine)
+		}
+	}
+	return info, nil
+}
+
+// AddedPatches is what adding files did: the DLLs copied, by Wine version,
+// or with Unknown, nothing yet: those DLLs do not say which Wine they are
+// for, and AddPatchFiles is to be called with Files and the answer.
+type AddedPatches struct {
+	Added   []AddedPatch `json:"added"`
+	Unknown []string     `json:"unknown"`
+	Files   []string     `json:"files"`
+}
+
+type AddedPatch struct {
+	Wine string     `json:"wine"`
+	DLLs []PatchDLL `json:"dlls"`
+}
+
+// AddPatches asks for patched DLLs, or a wine-patch archive of them, and
+// copies them into the prefix's library; nothing when cancelled.
+func (s *Service) AddPatches(name string) (AddedPatches, error) {
+	home, _ := os.UserHomeDir()
+	files, err := s.app.Dialog.OpenFile().
+		SetTitle(tr("Choose a wine-patch archive, or patched DLLs")).
+		SetDirectory(home).
+		AddFilter(tr("Patched Wine DLLs (wine-patch-*.tar.xz, *.dll)"), "wine-patch-*.tar.xz;*.dll").
+		AddFilter(tr("All files"), "*").
+		PromptForMultipleSelection()
+	if err != nil || len(files) == 0 {
+		return AddedPatches{Added: []AddedPatch{}, Unknown: []string{}, Files: []string{}}, err
+	}
+	return s.AddPatchFiles(name, files, "")
+}
+
+// AddPatchFiles copies the files; wine is the version of those that do not
+// say theirs.
+func (s *Service) AddPatchFiles(name string, files []string, wine string) (AddedPatches, error) {
+	out := AddedPatches{Added: []AddedPatch{}, Unknown: []string{}, Files: files}
+	lib, _, _, err := s.patchTarget(name)
+	if err != nil {
+		return out, err
+	}
+	added, err := runner.AddPatches(lib, files, strings.TrimSpace(wine))
+	if unknown := (*runner.UnknownWineError)(nil); errors.As(err, &unknown) {
+		out.Unknown = unknown.Names
+		return out, nil
+	}
+	for _, a := range added {
+		out.Added = append(out.Added, AddedPatch{a.Wine, patchDLLs(a.Files)})
+	}
+	return out, err
+}
+
+// OpenPatchDir shows the prefix's library in the file manager, at the
+// directories its Wine's DLLs go in.
+func (s *Service) OpenPatchDir(name string) error {
+	dir, wine, ok, err := s.patchTarget(name)
+	if err != nil {
+		return err
+	}
+	if ok && wine != "" {
+		dir = filepath.Join(dir, wine)
+		for _, arch := range []string{"i386-windows", "x86_64-windows"} {
+			if err := os.MkdirAll(filepath.Join(dir, arch), 0o755); err != nil {
+				return err
+			}
+		}
+	} else if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return s.app.Browser.OpenURL("file://" + dir)
+}
+
+// PatchedDLLs is the DLLs a cellar.toml text not saved yet names, and
+// SetPatchedDLLs gives the text with others.
+func (s *Service) PatchedDLLs(text string) ([]string, error) { return config.PatchedDLLs(text) }
+
+func (s *Service) SetPatchedDLLs(text string, names []string) (string, error) {
+	return config.SetPatchedDLLs(text, names)
 }
 
 // Tweaks are the advanced settings' switches.
@@ -1575,7 +1730,7 @@ func (s *Service) Processes(name string) ([]runner.Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return nil, err
 	}
@@ -1603,7 +1758,7 @@ func (s *Service) EndProcesses(name string, pids []int) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return err
 	}
@@ -1662,7 +1817,7 @@ func (s *Service) Kill(name string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return err
 	}

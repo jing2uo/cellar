@@ -39,6 +39,16 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   create and settings dialogs); on, a prefix uses the runner's version unpacked
   where found (the runner's own, or in the Flatpak the `org.winehq.Wine.gecko`
   / `.mono` extensions), else Wine offers the download.
+- **Patched Wine DLLs**: a prefix can run with Wine DLLs carrying fixes
+  upstream does not have yet, such as [flatpark/wine-patch](https://github.com/flatpark/wine-patch)
+  builds. They are kept in a library like the fonts, by Wine version:
+  `patches/<version>/{i386,x86_64}-windows/`, filled by hand, with
+  `cellar patches add <archive or DLLs>`, or from the DLL patches tab of a prefix's
+  advanced settings. A prefix names those it wants, `patched_dlls = ["ntdll.dll"]`
+  (`cellar config <prefix> patched=ntdll,kernelbase`), and runs with them in place
+  of its runner's; the runner itself and other prefixes are not touched. For
+  upstream Wine only (`org.winehq.Wine`, `kron4ek-wow64`); one the library does
+  not have for its version is left out, and `plan` says so.
 - **Fonts**: core and CJK font sets copied into the prefix and wired up with
   font links and substitutes, so CJK text renders without manual registry work.
   Fonts of your own (Microsoft YaHei, SimSun) are added in Settings → Fonts;
@@ -102,6 +112,7 @@ prefixes/<name>/cellar.toml   the declaration
 prefixes/<name>/pfx/          the WINEPREFIX
 prefixes/<name>/runs/         a log per run
 runners/                      downloaded Wine builds
+patches/<wine version>/       patched Wine DLLs
 ```
 
 A minimal `cellar.toml`:

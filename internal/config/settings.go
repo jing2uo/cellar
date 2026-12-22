@@ -21,6 +21,10 @@ type Settings struct {
 	CoreFonts      string   `json:"core_fonts"` // [fonts] core; "" follows cellar's settings
 	Gecko          bool     `json:"gecko"`      // [addons]
 	Mono           bool     `json:"mono"`
+	// PatchedDLLs is nil when the file sets none, and written only when not
+	// nil: a GUI older or newer than a package's cellar neither trips over
+	// the field nor empties it.
+	PatchedDLLs *[]string `json:"patched_dlls,omitempty"`
 }
 
 func ReadSettings(path string) (Settings, error) {
@@ -35,6 +39,9 @@ func ReadSettings(path string) (Settings, error) {
 	st := Settings{Runner: c.Runner, WindowsVersion: c.WindowsVersion,
 		VirtualDesktop: c.VirtualDesktop, DPI: c.DPI, CoreFonts: c.Fonts.Core,
 		Gecko: c.Addons.Gecko, Mono: c.Addons.Mono}
+	if len(c.PatchedDLLs) > 0 {
+		st.PatchedDLLs = &c.PatchedDLLs
+	}
 	file, err := parse(b, path)
 	if err != nil {
 		return Settings{}, err
@@ -101,7 +108,38 @@ func WriteSettings(path string, st Settings) error {
 	}
 	e.SetIn("fonts", "core", core)
 	setAddons(e, st.Gecko, st.Mono)
+	if st.PatchedDLLs != nil {
+		opt("patched_dlls", *st.PatchedDLLs, len(*st.PatchedDLLs) == 0)
+	}
 	return e.Save()
+}
+
+// PatchedDLLs reads patched_dlls from a cellar.toml text.
+func PatchedDLLs(text string) ([]string, error) {
+	c, err := parseText(text)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{}, c.PatchedDLLs...), nil
+}
+
+// SetPatchedDLLs returns text with patched_dlls set; none removes it.
+func SetPatchedDLLs(text string, names []string) (string, error) {
+	if _, err := parseText(text); err != nil {
+		return "", err
+	}
+	e := EditText(text)
+	if len(names) == 0 {
+		e.Set("patched_dlls", "")
+	} else {
+		e.Set("patched_dlls", Literal(names))
+	}
+	// The editor takes a key for one line: a list written over several is
+	// not its to change.
+	if got, err := PatchedDLLs(e.Text()); err != nil || !slices.Equal(got, names) {
+		return "", errTweakShape
+	}
+	return e.Text(), nil
 }
 
 // WriteAddons sets [addons]; off removes the key.

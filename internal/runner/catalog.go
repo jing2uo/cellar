@@ -40,6 +40,7 @@ type Source struct {
 	Layout   string            `toml:"layout" json:"layout"`
 	Kind     string            `toml:"kind" json:"kind"`
 	Note     string            `toml:"note" json:"note"`
+	Upstream bool              `toml:"upstream" json:"-"`      // upstream Wine unchanged: takes patched DLLs (patch.go)
 	Default  bool              `toml:"default" json:"default"` // the one to suggest when no runner is installed
 
 	arch  string         // the asset's spelling of this machine's arch
