@@ -123,10 +123,17 @@ func (s *Service) packageRows() []PrefixRow {
 			if r.FontSets == nil {
 				r.FontSets = []string{}
 			}
+			icons := pk.AppIcons(row.AppRows)
 			for _, a := range row.AppRows {
-				// The package's apps rarely carry an icon of their own: the
-				// package's icon stands in.
+				// The app's own icon, its launcher's, its program's; with
+				// none of them the package's stands in.
 				ico := packages.DataURL(a.Icon)
+				if ico == "" {
+					ico = icons[a.ID]
+				}
+				if ico == "" {
+					ico = s.exeIcon(winapp.UnixPath(pk.Pfx(), a.Exe))
+				}
 				if ico == "" {
 					ico = pk.Icon
 				}
@@ -136,6 +143,35 @@ func (s *Service) packageRows() []PrefixRow {
 	}
 	wg.Wait()
 	return rows
+}
+
+// exeIcon is the icon in a program's file as a data: URL, "" if none. The
+// list is read often: what a file gave is kept until the file changes.
+func (s *Service) exeIcon(exe string) string {
+	fi, err := os.Stat(exe)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	key := exeKey{exe, fi.Size(), fi.ModTime().UnixNano()}
+	if u, ok := s.exeIcons.Load(key); ok {
+		return u.(string)
+	}
+	tmp, err := os.MkdirTemp("", "cellar-icon-")
+	if err != nil {
+		return ""
+	}
+	defer os.RemoveAll(tmp)
+	u, png := "", filepath.Join(tmp, "icon.png")
+	if winapp.ExtractIcon(exe, png) == nil {
+		u = packages.DataURL(png)
+	}
+	s.exeIcons.Store(key, u)
+	return u
+}
+
+type exeKey struct {
+	path        string
+	size, mtime int64
 }
 
 func (s *Service) pkgApplyTask(name string, p *packages.Package) (string, error) {
