@@ -987,7 +987,7 @@ async function renderFonts() {
   const winRow = `<div class="rrow"><div class="grow"><b>${t("Microsoft YaHei / SimSun")}</b>
       ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(listSeparator()))}">${t("{0}: {1}", esc(t(w.name)), esc(w.file))}</span>`
         : `<span class="tag warn" title="${esc(w.families.join(listSeparator()))}">${t("{0} not found", esc(t(w.name)))}</span>`).join(" ")}
-      <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("Check")}</button></div>`;
+      <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("Check")}</button><button id="addfonts">${t("Add fonts")}</button></div>`;
   const others = lib.extras.filter((x) => !lib.windows.some((w) => w.file === x.file));
   const packState = (p) => {
     if (p.have === p.files) return `<span class="tag rec">${t("Downloaded")}</span>`;
@@ -1013,7 +1013,7 @@ async function renderFonts() {
       ${others.length ? `<div class="meta" style="margin-top:8px">${t("Other fonts in the folder: {0}", esc(others.map((x) => x.file).join(listSeparator())))}</div>` : ""}
       <div id="fonttask" class="meta"></div>
       <div class="btnrow" style="margin-top:16px"><button id="fontdir">${t("Open font directory")}</button>
-        <span class="meta">${t("Fonts put here go to every prefix; files that fail to download can be put here by hand")}</span></div>
+        <span class="meta">${t("Fonts put here go to every prefix; Microsoft YaHei and SimSun also to the FlatPark apps with them ticked; files that fail to download can be put here by hand")}</span></div>
     </section>`;
   document.querySelectorAll('input[name="src"]').forEach((r) => r.onchange = async () => {
     try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, source: r.value } }); toast(t("Saved")); } catch (e) { fail(e); }
@@ -1023,6 +1023,11 @@ async function renderFonts() {
     try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, core: r.value } }); toast(t("Saved; takes effect at the next program launch")); } catch (e) { fail(e); }
     renderFonts();
   });
+  $("#addfonts").onclick = async () => {
+    let n = 0;
+    try { n = await call("AddFonts"); if (n) toast(t("Added; takes effect at the next program launch")); } catch (e) { fail(e); }
+    renderFonts();
+  };
   $("#wincheck").onclick = async () => { await renderFonts(); toast(t("Font folder checked")); };
   document.querySelectorAll("[data-get]").forEach((b) => b.onclick = async () => {
     try { watchFontTask(await call("GetFontPack", b.dataset.get)); } catch (e) { fail(e); }
@@ -1490,12 +1495,24 @@ function localeLabel(id) {
 // core, when given (a prefix's [fonts] core, "" following cellar's
 // settings, whose choice is globalCore), adds the English core fonts
 // picker beside the English set.
-const fontField = (sets, core, globalCore) => `<div class="fsets">${env.font_sets.map((f) =>
-  `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("Looking for fonts…")}</small></span></label>`).join("")}</div>`;
+// extra is one more box, after the sets.
+const fontField = (sets, core, globalCore, extra = "") => `<div class="fsets">${env.font_sets.map((f) =>
+  `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("Looking for fonts…")}</small></span></label>`).join("")}${extra}</div>`;
 const coreSelect = (core, globalCore) => `<select id="corefonts" class="compact" style="margin-left:8px">
     <option value="" ${!core ? "selected" : ""}>${t("Global default ({0})", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))}</option>
     <option value="microsoft" ${core === "microsoft" ? "selected" : ""}>${t("Microsoft core fonts")}</option>
     <option value="liberation" ${core === "liberation" ? "selected" : ""}>Liberation</option></select>`;
+// sharedField is the box beside the sets that gives a package the Microsoft
+// YaHei and SimSun of Cellar's library (lib); shared is what it has of
+// them. It has no value: it is no font set.
+const sharedField = (lib, shared) => {
+  const have = lib.windows.filter((w) => w.file).map((w) => t(w.name));
+  const missing = lib.windows.filter((w) => !w.file).map((w) => t(w.name));
+  const add = missing.length ? t("{0} not found; add it in {1}", esc(missing.join(listSeparator())), `<a href="#" id="sharedset">${t("Settings → Fonts")}</a>`) : "";
+  const note = [have.length ? "→ " + t("the originals in Cellar's font library") : "", add].filter(Boolean).join("<br>");
+  return `<label title="${esc(t("Copies the originals from Cellar's font library into this app's, in place of the Noto fonts standing in for them"))}">
+    <input type="checkbox" id="sharedfonts" ${shared.on ? "checked" : ""} ${have.length || shared.on ? "" : "disabled"}><span>${t("YaHei / SimSun supplement")}<small>${note}</small></span></label>`;
+};
 const readCore = (d) => d.querySelector("#corefonts")?.value || "";
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
 // bytes is a size for a clean-up: KB below a megabyte, MB and GB above.
@@ -1616,7 +1633,7 @@ function wireLocale(d, onPick) {
 const readLocale = (d) => d.querySelector("#loc").dataset.value;
 // readFonts is what the boxes say: "all" alone stands for what it includes.
 const readFonts = (d) => {
-  const on = [...d.querySelectorAll(".fsets input:checked")].map((i) => i.value);
+  const on = [...d.querySelectorAll(".fsets input[value]:checked")].map((i) => i.value);
   const all = env.font_sets.find((f) => f.includes);
   return on.includes(all.id) ? [all.id] : on;
 };
@@ -1695,8 +1712,8 @@ function readIcon(d) {
 }
 
 async function settings(name) {
-  let st, ds, pf;
-  try { [st, ds, pf] = await Promise.all([call("Settings", name), call("DesktopSizes"), call("PrefixFonts", name, "")]); } catch (e) { fail(e); return; }
+  let st, ds, pf, lib;
+  try { [st, ds, pf, lib] = await Promise.all([call("Settings", name), call("DesktopSizes"), call("PrefixFonts", name, ""), call("LibraryFonts")]); } catch (e) { fail(e); return; }
   // A package runs with its own Wine: its runner shows, not to be changed.
   const pkg = isPkg(rowOf(name));
   dialog(`<b>${t("{0} settings", esc(label(name)))}</b>
@@ -1709,7 +1726,7 @@ async function settings(name) {
       <label>${t("Scaling (DPI)")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}" ${st.dpi === v ? "selected" : ""}>${label}${v ? t("({0})", v) : ""}</option>`).join("")}
         ${st.dpi && !DPIS().some(([v]) => v === st.dpi) ? `<option value="${st.dpi}" selected>${st.dpi}</option>` : ""}</select>
       <label title="${esc(LOCALE_NOTE())}">${t("Locale")}</label>${localeField(st.locale)}
-      <label title="${esc(pkg ? t("Characters the UI lacks come from Noto fonts, in this app's own font library") : FONTS_NOTE())}">${t("Fonts")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core)}
+      <label title="${esc(pkg ? t("Characters the UI lacks come from Noto fonts, in this app's own font library") : FONTS_NOTE())}">${t("Fonts")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core, pf.shared ? sharedField(lib, pf.shared) : "")}
       <label title="${esc(ADDONS_NOTE())}">${t("Components")}</label>${addonField(st.gecko, st.mono)}
       ${pkg ? "" : `<label title="${esc(t("The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps"))}">${t("Icon")}</label>${iconField(rowOf(name))}`}
     </div>
@@ -1720,6 +1737,13 @@ async function settings(name) {
     wireSize(d);
     showFontStatus(d, name);
     if (!pkg) wireIcon(d);
+    // Without a font set the app's library is not used at all.
+    const shared = d.querySelector("#sharedfonts");
+    const canShare = shared && !shared.disabled;
+    const syncShared = () => { shared.disabled = !readFonts(d).length; };
+    if (canShare) { d.querySelectorAll(".fsets input[value]").forEach((b) => b.addEventListener("change", syncShared)); syncShared(); }
+    const goset = d.querySelector("#sharedset");
+    if (goset) goset.onclick = (ev) => { ev.preventDefault(); d.close(); openSettings("fonts"); };
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#s").onclick = async () => {
       try {
@@ -1730,7 +1754,9 @@ async function settings(name) {
           const ic = readIcon(d);
           if (ic !== (rowOf(name).icon || "")) { await call("SetPrefixIcon", name, ic); rowOf(name).icon = ic; renderList(); }
         }
-        await call("SaveSettings", name, next); d.close(); await applyNow(name);
+        await call("SaveSettings", name, next);
+        if (canShare) await call("SharePackageFonts", name, shared.checked);
+        d.close(); await applyNow(name);
       }
       catch (e) { d.querySelector("#e").textContent = e.message || e; }
     };

@@ -294,6 +294,30 @@ func (s *Service) LibraryFonts() LibraryFonts {
 
 func (s *Service) RemoveFontPack(id string) error { return fonts.RemovePack(id) }
 
+// AddFonts asks for font files and copies them into the library; it gives
+// how many were added, 0 when cancelled.
+func (s *Service) AddFonts() (int, error) {
+	home, _ := os.UserHomeDir()
+	files, err := s.app.Dialog.OpenFile().
+		SetTitle(tr("Choose fonts to add")).
+		SetDirectory(home).
+		AddFilter(tr("Fonts (*.ttf, *.ttc, *.otf, *.otc)"), "*.ttf;*.ttc;*.otf;*.otc;*.TTF;*.TTC;*.OTF;*.OTC").
+		PromptForMultipleSelection()
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	var errs []error
+	for _, f := range files {
+		if err := fonts.AddExtra(f); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		n++
+	}
+	return n, errors.Join(errs...)
+}
+
 // OpenFontDir shows the font library in the file manager, to put fonts in
 // by hand when a download cannot get through.
 func (s *Service) OpenFontDir() error {

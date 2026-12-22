@@ -1,6 +1,8 @@
 package fonts
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,6 +47,48 @@ func Extras() []Extra {
 	return out
 }
 
+// AddExtra copies a font file into the library, over one of its name.
+func AddExtra(path string) error {
+	name := filepath.Base(path)
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".ttf", ".ttc", ".otf", ".otc":
+	default:
+		return fmt.Errorf("%s: not a font file (.ttf, .ttc, .otf, .otc)", name)
+	}
+	if _, err := Families(path); err != nil {
+		return fmt.Errorf("%s: not a readable font: %w", name, err)
+	}
+	if err := os.MkdirAll(LibraryDir(), 0o755); err != nil {
+		return err
+	}
+	return CopyFile(path, filepath.Join(LibraryDir(), name))
+}
+
+// CopyFile copies a font, atomically.
+func CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp := dst + ".part"
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}
+
 // WindowsFont is a Windows font programs ask for by name that no free font
 // can be: whether the library has it (File), else what stands in for it.
 type WindowsFont struct {
@@ -72,6 +116,21 @@ func UITexts() []string {
 	return out
 }
 
+// is tells whether a font with these families is w.
+func (w WindowsFont) is(families []string) bool {
+	return slices.ContainsFunc(families, func(f string) bool {
+		return slices.ContainsFunc(w.Families, func(n string) bool { return strings.EqualFold(f, n) })
+	})
+}
+
+// WindowsExtras are the library's files of the Windows fonts, every weight
+// (msyh.ttc, msyhbd.ttc, simsun.ttc).
+func WindowsExtras() []Extra {
+	return slices.DeleteFunc(Extras(), func(x Extra) bool {
+		return !slices.ContainsFunc(windowsFonts, func(w WindowsFont) bool { return w.is(x.Families) })
+	})
+}
+
 // WindowsFonts checks the library for Microsoft YaHei and SimSun. Without
 // them cjk maps their names to Noto Sans CJK, which looks the same to most
 // programs but not to ones that check the font itself.
@@ -80,9 +139,7 @@ func WindowsFonts() []WindowsFont {
 	extras := Extras()
 	for i := range out {
 		for _, x := range extras {
-			if slices.ContainsFunc(x.Families, func(f string) bool {
-				return slices.ContainsFunc(out[i].Families, func(w string) bool { return strings.EqualFold(f, w) })
-			}) {
+			if out[i].is(x.Families) {
 				out[i].File = x.File
 				break
 			}

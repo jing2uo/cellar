@@ -41,6 +41,8 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   / `.mono` extensions), else Wine offers the download.
 - **Fonts**: core and CJK font sets copied into the prefix and wired up with
   font links and substitutes, so CJK text renders without manual registry work.
+  Fonts of your own (Microsoft YaHei, SimSun) are added in Settings → Fonts;
+  a FlatPark app gets those two once they are ticked in its settings.
 - **Dependencies**: every winetricks verb, searchable, with the common ones
   described.
 - **Apps**: finds installed programs from Start menu shortcuts and `drive_c`,
