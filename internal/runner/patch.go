@@ -23,7 +23,7 @@ import (
 )
 
 // A prefix with patched_dlls runs its runner with those DLLs over it: fixes upstream Wine lacks, built from the source of the same Wine release
-// (flatpark/wine-patch builds them for the one Flathub ships). They come
+// (jing2uo/wine-patch builds them for the one Flathub ships). They come
 // from a library, as fonts do, put there by hand or by AddPatches:
 //
 //	<cellar home>/patches/<wine version>/{i386,x86_64}-windows/*.dll
