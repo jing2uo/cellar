@@ -41,7 +41,7 @@ func Block(p *store.Prefix, names []string, block bool) error {
 // EndByName ends the prefix's processes with these .exe names (any case)
 // and gives their pids.
 func EndByName(p *store.Prefix, c *config.Config, names []string) ([]int, error) {
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return nil, err
 	}

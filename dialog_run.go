@@ -330,7 +330,7 @@ func endApply(p *store.Prefix, c *config.Config, busy bool, keep int) {
 	tree := descendants(os.Getpid(), keep)
 	signalAll(tree, syscall.SIGTERM)
 	if !busy {
-		if r, err := runner.ForPrefix(p.Pfx, c.Runner); err == nil {
+		if r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs); err == nil {
 			if err := r.Kill(p.Pfx, c.Env); err != nil {
 				fmt.Fprintln(os.Stderr, "cellar: end the prefix's programs:", err)
 			}

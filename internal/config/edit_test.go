@@ -235,3 +235,37 @@ func TestSetAppArgs(t *testing.T) {
 		t.Errorf("cleared: %+v", c.Apps[0])
 	}
 }
+
+func TestSettingsPatchedDLLs(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cellar.toml")
+	os.WriteFile(p, []byte("patched_dlls = [\"ntdll.dll\"]\n"), 0o644)
+	st, err := ReadSettings(p)
+	if err != nil || st.PatchedDLLs == nil || len(*st.PatchedDLLs) != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	// Settings from a GUI that does not know the field leave it.
+	st.PatchedDLLs = nil
+	WriteSettings(p, st)
+	if c, err := Load(p); err != nil || len(c.PatchedDLLs) != 1 {
+		t.Errorf("nil emptied it: %v", err)
+	}
+	st.PatchedDLLs = &[]string{}
+	WriteSettings(p, st)
+	if b, _ := os.ReadFile(p); strings.Contains(string(b), "patched") {
+		t.Errorf("none:\n%s", b)
+	}
+}
+
+func TestSetPatchedDLLs(t *testing.T) {
+	base := "runner = \"system\"\n\n[env]\nA = \"1\"\n"
+	s, err := SetPatchedDLLs(base, []string{"kernelbase.dll", "ntdll.dll"})
+	if err != nil || s != "runner = \"system\"\npatched_dlls = [\"kernelbase.dll\", \"ntdll.dll\"]\n\n[env]\nA = \"1\"\n" {
+		t.Errorf("%v\n%s", err, s)
+	}
+	if s, err = SetPatchedDLLs(s, nil); err != nil || s != base {
+		t.Errorf("none: %v\n%s", err, s)
+	}
+	if _, err := SetPatchedDLLs("patched_dlls = [\n  \"a.dll\",\n]\n", []string{"b.dll"}); err == nil {
+		t.Error("a list over several lines was edited")
+	}
+}

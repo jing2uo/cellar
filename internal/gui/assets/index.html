@@ -140,7 +140,7 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .op { display: inline-block; width: 56px; font-weight: 600; }
 .diff { max-height: none; } .diff li { border: none; padding: 1px 0; } .diff .dtable { color: var(--mute); padding-top: 6px; }
 .dop { display: inline-block; width: 18px; font-weight: 600; }
-/* The advanced settings keep one size on both tabs: the switches scroll
+/* The advanced settings keep one size on all tabs: the lists scroll
    inside it, the text fills it. */
 #adv { height: min(62vh, 560px); overflow: auto; margin-bottom: 16px; }
 #adv textarea { height: 100%; margin: 0; resize: none; }
@@ -150,6 +150,9 @@ section h2 { font-size: 13px; font-weight: 600; color: var(--mute); margin: 0 0 
 .twrow { display: flex; align-items: center; gap: 24px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
 .twrow:last-child { border-bottom: none; }
 label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in srgb, var(--line) 35%, transparent); }
+/* The DLL list: a line each. */
+.dlls .twrow { gap: 12px; padding: 5px 12px; min-height: 22px; }
+.dlls code { font-family: var(--mono); font-size: 12.5px; } .dlls .twnote { flex: 1; margin: 0; }
 .twtext { flex: 1; min-width: 0; }
 .twname { font-weight: 500; }
 .twnote { color: var(--mute); font-size: 12px; line-height: 1.5; margin-top: 2px; }
@@ -1334,9 +1337,10 @@ let tweakList;
 async function advanced(name) {
   let orig, tab = "switches";
   try { [orig, tweakList] = await Promise.all([call("ReadConfig", name), tweakList || call("Tweaks")]); } catch (e) { fail(e); return; }
-  let text = orig, state = {};
+  let text = orig, state = {}, info = null, on = [], ask1 = null; // info: PatchInfo; on: the DLLs text names;
+  // ask1: files added whose DLLs do not say their Wine version (AddedPatches)
   dialog(`<b>${t("{0} advanced settings", esc(label(name)))}</b>
-    <div class="tabs"><button data-adv="switches" tabindex="-1">${t("Switches")}</button><button data-adv="toml" tabindex="-1">cellar.toml</button></div>
+    <div class="tabs"><button data-adv="switches" tabindex="-1">${t("Switches")}</button><button data-adv="dlls" tabindex="-1">${t("DLL patches")}</button><button data-adv="toml" tabindex="-1">cellar.toml</button></div>
     <div id="adv"></div>
     <div id="cfgerr" class="err"></div><div class="row"><button id="c">${t("Cancel")}</button><button id="s" class="primary">${t("Save and apply")}</button></div>`, (d) => {
     const body = d.querySelector("#adv"), err = d.querySelector("#cfgerr");
@@ -1345,6 +1349,48 @@ async function advanced(name) {
       d.querySelectorAll("[data-adv]").forEach((b) => b.classList.toggle("on", b.dataset.adv === tab));
       if (tab === "toml") {
         body.innerHTML = `<textarea id="cfg" spellcheck="false">${esc(text)}</textarea>`;
+        return;
+      }
+      if (tab === "dlls") {
+        const top = body.scrollTop;
+        body.innerHTML = patchTab(info, on, ask1) + diffView(orig, text);
+        body.scrollTop = top;
+        const set = async (names) => {
+          err.textContent = "";
+          try { text = await call("SetPatchedDLLs", text, names); on = await call("PatchedDLLs", text); }
+          catch (e) { err.textContent = e.message || e; }
+        };
+        const without = (n) => on.filter((x) => x.toLowerCase() !== n.toLowerCase());
+        body.querySelectorAll("[data-dll]").forEach((b) => b.onchange = async () => {
+          const n = b.dataset.dll;
+          await set(b.checked ? [...without(n), n].sort() : without(n));
+          render();
+        });
+        // DLLs just added are wanted: they go on, those for this Wine.
+        const add = async (call1) => {
+          err.textContent = "";
+          try {
+            const res = await call1();
+            ask1 = res.unknown.length ? res : null;
+            if (res.added.length) {
+              info = await call("PatchInfo", name);
+              const here = res.added.find((a) => a.wine === info.wine);
+              if (here && info.supported) await set([...new Set([...on.map((n) => n.toLowerCase()), ...here.dlls.map((x) => x.name)])].sort());
+              else if (!here) err.textContent = t("Added for Wine {0}; this prefix runs Wine {1}", res.added.map((a) => a.wine).join(listSeparator()), info.wine || "?");
+            }
+          } catch (e) { err.textContent = e.message || e; }
+          if (tab === "dlls") render();
+        };
+        body.querySelector("#padd").onclick = () => add(() => call("AddPatches", name));
+        const ver = body.querySelector("#pver");
+        if (ver) {
+          const go = () => add(() => call("AddPatchFiles", name, ask1.files, ver.value));
+          body.querySelector("#pvadd").onclick = go;
+          body.querySelector("#pvno").onclick = () => { ask1 = null; render(); };
+          ver.onkeydown = (ev) => { if (ev.key === "Enter") { ev.preventDefault(); if (ver.value.trim()) go(); } };
+          ver.focus();
+        }
+        body.querySelector("#pdir").onclick = () => call("OpenPatchDir", name).catch((e) => { err.textContent = e.message || e; });
         return;
       }
       body.innerHTML = `<div class="twlist">${tweakList.map(tweakRow(state)).join("")}</div>${diffView(orig, text)}`;
@@ -1363,6 +1409,10 @@ async function advanced(name) {
       if (to === "switches") {
         try { state = await call("TweakState", text); }
         catch (e) { err.textContent = t("cellar.toml has an error; fix it to use the switches: {0}", e.message || e); to = "toml"; }
+      } else if (to === "dlls") {
+        // Asked again each time: files may have been put there by hand.
+        try { on = await call("PatchedDLLs", text); info = await call("PatchInfo", name); }
+        catch (e) { err.textContent = e.message || e; to = tab === "dlls" ? "switches" : tab; }
       }
       tab = to; render();
     };
@@ -1373,7 +1423,8 @@ async function advanced(name) {
     d.onkeydown = (ev) => {
       if (ev.key !== "Tab" || !ev.ctrlKey) return;
       ev.preventDefault();
-      show(tab === "switches" ? "toml" : "switches");
+      const tabs = ["switches", "dlls", "toml"];
+      show(tabs[(tabs.indexOf(tab) + (ev.shiftKey ? 2 : 1)) % 3]);
     };
     d.addEventListener("close", () => { d.onkeydown = null; }, { once: true });
     d.querySelector("#c").onclick = () => d.close();
@@ -1386,6 +1437,26 @@ async function advanced(name) {
   });
   // showModal focuses the first tab, and WebKit rings it as if by keyboard.
   document.activeElement?.blur();
+}
+
+// patchTab is the DLL patches tab: the library's DLLs for the prefix's Wine,
+// each with its switch, and those cellar.toml names that are not there.
+function patchTab(info, on, ask1) {
+  const row = (name, note, checked, can) => `<label class="twrow"><code>${esc(name)}</code><span class="twnote">${note}</span>
+    <span class="switch"><input type="checkbox" data-dll="${esc(name)}" ${checked ? "checked" : ""} ${can ? "" : "disabled"}><span></span></span></label>`;
+  const has = (n) => on.some((x) => x.toLowerCase() === n);
+  const rows = info.dlls.map((d) => row(d.name, [d.x86 && t("32-bit"), d.x64 && t("64-bit")].filter(Boolean).join(listSeparator()), has(d.name), info.supported || has(d.name)));
+  for (const n of on) if (!info.dlls.some((d) => d.name === n.toLowerCase())) rows.push(row(n, `<span class="aside">${t("Not in the library for this Wine; not used")}</span>`, true, true));
+  for (const w of info.wrong) rows.push(`<div class="twrow"><code>${esc(w.file)}</code><span class="twnote"><span class="aside">${w.wine ? t("Built for Wine {0}; not used", esc(w.wine)) : esc(w.reason)}</span></span></div>`);
+  return `<div class="meta" style="margin-bottom:10px">${t("Replace the runner's DLLs with patched ones, for this prefix only")}</div>
+    ${info.supported ? "" : `<div class="warn">⚠ ${t("This prefix's runner takes no patched DLLs: only upstream Wine does (the Flatpak's system Wine, Kron4ek's plain build)")}</div>`}
+    <div class="rgroup">${info.wine ? t("For Wine {0}", esc(info.wine)) : t("DLL patches")}</div>
+    ${rows.length ? `<div class="twlist dlls">${rows.join("")}</div>` : `<div class="empty">${t("None added yet")}</div>`}
+    ${info.others.length ? `<div class="meta" style="margin-top:8px">${t("Also in the library, for Wine {0}: not used here", esc(info.others.join(listSeparator())))}</div>` : ""}
+    ${ask1 ? `<div class="inline" style="margin-top:12px"><span>${t("{0} does not say which Wine it was built for:", esc(ask1.unknown.join(listSeparator())))}</span>
+      <input id="pver" value="${esc(info.wine)}" placeholder="11.0" style="width:80px;margin:0"><button type="button" id="pvadd">${t("Add")}</button><button type="button" id="pvno">${t("Cancel")}</button></div>` : ""}
+    <div class="btnrow" style="margin-top:12px"><button type="button" id="padd">${t("Add files")}</button><button type="button" id="pdir">${t("Open directory")}</button>
+      <span class="meta">${t("wine-patch release archives, or single DLLs")}</span></div>`;
 }
 
 // tweakRow is one switch: a checkbox for off/on, else a choice. A switch

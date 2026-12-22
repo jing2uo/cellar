@@ -25,6 +25,8 @@
 #             source: unpack, look at lib/wine/, run a 32-bit program.
 #
 # Bottles' vaniglia is left out: its current build is 64-bit only.
+#   upstream  true for upstream Wine built unchanged: patched DLLs built from its
+#             version fit it (patch.go)
 #   note      shown in the list, in English (the page translates it)
 
 [[source]]
@@ -39,6 +41,7 @@ asset_for = "wine-{tag}-{arch}-wow64.tar.xz"
 checksum = "sha256sums.txt"
 layout = "wine"
 kind = "wow64"
+upstream = true
 default = true
 note = "Recommended: upstream Wine, no 32-bit system libraries needed"
 

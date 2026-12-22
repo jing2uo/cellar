@@ -32,6 +32,9 @@ func defaults() map[string]any {
 type Config struct {
 	Name   string `toml:"name,omitempty" json:"name,omitempty"`
 	Runner string `toml:"runner,omitempty" json:"runner,omitempty"`
+	// PatchedDLLs name the DLLs of cellar's library (ntdll.dll) to run the
+	// runner with in place of its own (runner/patch.go).
+	PatchedDLLs []string `toml:"patched_dlls,omitempty" json:"patched_dlls,omitempty"`
 	// Locale is the Windows region, a glibc-style name (zh_CN, ja_JP): UI
 	// language and ANSI code page. "" leaves the host's.
 	Locale string `toml:"locale,omitempty" json:"locale,omitempty"`

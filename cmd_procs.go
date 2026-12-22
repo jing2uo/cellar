@@ -36,7 +36,7 @@ func cmdPs(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func cmdKill(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return err
 	}

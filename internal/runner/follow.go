@@ -160,8 +160,17 @@ const pinFile = ".cellar-runner"
 
 // ForPrefix resolves the runner of the prefix at pfx. A follow name goes
 // to its newest release, except while the prefix's wineserver is up: then
-// to the release that started it, so long as it is still there.
-func ForPrefix(pfx, name string) (*Runner, error) {
+// to the release that started it, so long as it is still there. With
+// patched, it comes with those DLLs of the library over it (patch.go).
+func ForPrefix(pfx, name string, patched []string) (*Runner, error) {
+	r, err := forPrefix(pfx, name)
+	if err != nil || len(patched) == 0 {
+		return r, err
+	}
+	return r.patched(patched)
+}
+
+func forPrefix(pfx, name string) (*Runner, error) {
 	if name == "" {
 		d, err := Default()
 		if err != nil {

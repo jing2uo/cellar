@@ -69,7 +69,7 @@ func TestFollow(t *testing.T) {
 	// A prefix starts on the newest; a newer one comes while it runs: it
 	// stays on its release until its wineserver is gone.
 	pfx := t.TempDir()
-	if r, err := ForPrefix(pfx, "soda"); err != nil || r.Name != "soda-11.0-9" {
+	if r, err := ForPrefix(pfx, "soda", nil); err != nil || r.Name != "soda-11.0-9" {
 		t.Fatalf("ForPrefix: %+v %v", r, err)
 	}
 	sock := filepath.Join(serverDir(pfx), "socket")
@@ -77,14 +77,14 @@ func TestFollow(t *testing.T) {
 	os.WriteFile(sock, nil, 0o600)
 	defer os.RemoveAll(serverDir(pfx))
 	fakeRunner(t, "soda-11.0-11", "soda", 1)
-	if r, _ := ForPrefix(pfx, "soda"); r.Name != "soda-11.0-9" {
+	if r, _ := ForPrefix(pfx, "soda", nil); r.Name != "soda-11.0-9" {
 		t.Errorf("running prefix moved to %s", r.Name)
 	}
 	if got := Pinned(pfx); got != "soda-11.0-9" {
 		t.Errorf("Pinned: %q", got)
 	}
 	os.Remove(sock)
-	if r, _ := ForPrefix(pfx, "soda"); r.Name != "soda-11.0-11" {
+	if r, _ := ForPrefix(pfx, "soda", nil); r.Name != "soda-11.0-11" {
 		t.Errorf("stopped prefix on %s, want the newest", r.Name)
 	}
 	if got := Pinned(pfx); got != "" {
@@ -96,11 +96,11 @@ func TestFollow(t *testing.T) {
 	if IsFollow("soda") {
 		t.Error("a runners/soda directory still followed")
 	}
-	if r, err := ForPrefix(pfx, "soda"); err != nil || r.Name != "soda" || r.Follows != "" {
+	if r, err := ForPrefix(pfx, "soda", nil); err != nil || r.Name != "soda" || r.Follows != "" {
 		t.Errorf("hand-made soda: %+v %v", r, err)
 	}
 	// Pinned names stay as they are.
-	if r, err := ForPrefix(pfx, "soda-11.0-8"); err != nil || r.Name != "soda-11.0-8" {
+	if r, err := ForPrefix(pfx, "soda-11.0-8", nil); err != nil || r.Name != "soda-11.0-8" {
 		t.Errorf("pinned release: %+v %v", r, err)
 	}
 }

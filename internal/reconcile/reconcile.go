@@ -152,7 +152,7 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 	if err := runner.EnsureFollowed(context.Background(), c.Runner, runner.InstallOptions{Log: os.Stderr}); err != nil {
 		return nil, fmt.Errorf("runner %s: %w", c.Runner, err)
 	}
-	r, err := runner.ForPrefix(p.Pfx, c.Runner)
+	r, err := runner.ForPrefix(p.Pfx, c.Runner, c.PatchedDLLs)
 	if err != nil {
 		return nil, err
 	}
@@ -176,6 +176,15 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(c.PatchedDLLs) > 0 {
+		// Without DLLs that fit, the prefix runs all the same: a new Wine
+		// from flatpak must not keep its programs from starting.
+		if base, err := runner.ForPrefix(p.Pfx, c.Runner, nil); err == nil {
+			if err := base.PatchProblem(c.PatchedDLLs); err != nil {
+				pl.Warnings = append(pl.Warnings, "patched DLLs not used: "+err.Error())
+			}
+		}
 	}
 	wantAddons(pl.want, c.Addons, r.Addons())
 	if c.DPI == 0 {
@@ -222,7 +231,11 @@ func (pl *Plan) diff(force bool) {
 		pl.Changes = append(pl.Changes, Change{Op: "init", Value: pl.Wine})
 		applied = nil
 	case pl.st.Wine != "" && (pl.st.Wine != pl.Wine || pl.st.Runner != pl.Runner):
-		pl.Changes = append(pl.Changes, Change{Op: "update", Value: pl.st.Wine + " -> " + pl.Wine})
+		from, to := pl.st.Wine, pl.Wine
+		if from == to { // another build of it
+			from, to = pl.st.Runner, pl.Runner
+		}
+		pl.Changes = append(pl.Changes, Change{Op: "update", Value: from + " -> " + to})
 	default:
 		if on := addonsAdded(pl.st.Addons, pl.c.Addons); len(on) > 0 {
 			pl.Changes = append(pl.Changes, Change{Op: "addons", Value: strings.Join(on, " ")})
