@@ -40,7 +40,7 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   where found (the runner's own, or in the Flatpak the `org.winehq.Wine.gecko`
   / `.mono` extensions), else Wine offers the download.
 - **Patched Wine DLLs**: a prefix can run with Wine DLLs carrying fixes
-  upstream does not have yet, such as [flatpark/wine-patch](https://github.com/flatpark/wine-patch)
+  upstream does not have yet, such as [jing2uo/wine-patch](https://github.com/jing2uo/wine-patch)
   builds. They are kept in a library like the fonts, by Wine version:
   `patches/<version>/{i386,x86_64}-windows/`, filled by hand, with
   `cellar patches add <archive or DLLs>`, or from the DLL patches tab of a prefix's
