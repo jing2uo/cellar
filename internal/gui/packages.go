@@ -200,6 +200,8 @@ type PrefixFonts struct {
 	Core    string         `json:"core"`
 	Sets    []fonts.Status `json:"sets"`
 	Package bool           `json:"package"` // the library is the package's: download from the dialog
+	// Shared: whether a package has Cellar's Microsoft YaHei and SimSun.
+	Shared *packages.SharedFonts `json:"shared,omitempty"`
 }
 
 func (s *Service) PrefixFonts(name, core string) (PrefixFonts, error) {
@@ -214,7 +216,24 @@ func (s *Service) PrefixFonts(name, core string) (PrefixFonts, error) {
 	if f.Sets == nil {
 		f.Sets = []fonts.Status{}
 	}
-	return PrefixFonts{Core: f.Core, Sets: f.Sets, Package: true}, pkgErr(err)
+	if err != nil {
+		return PrefixFonts{Core: f.Core, Sets: f.Sets, Package: true}, pkgErr(err)
+	}
+	sh, err := p.SharedFonts()
+	return PrefixFonts{Core: f.Core, Sets: f.Sets, Package: true, Shared: &sh}, err
+}
+
+// SharePackageFonts gives a package the Microsoft YaHei and SimSun of
+// Cellar's library, or takes them back; the page applies after.
+func (s *Service) SharePackageFonts(name string, on bool) error {
+	p, ok, err := s.pkgOf(name)
+	if !ok {
+		return fmt.Errorf("not a package: %s", name)
+	}
+	if err != nil {
+		return err
+	}
+	return pkgErr(p.ShareFonts(on, fonts.WindowsExtras()))
 }
 
 // PrefixGetFontPack downloads a font pack into a package's library, as a

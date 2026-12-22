@@ -205,7 +205,7 @@ func TestPackageApps(t *testing.T) {
 	if d, err := s.Dependencies(player); err != nil || len(d.Want) != 1 {
 		t.Errorf("deps %+v %v", d, err)
 	}
-	if pf, err := s.PrefixFonts(player, ""); err != nil || !pf.Package {
+	if pf, err := s.PrefixFonts(player, ""); err != nil || !pf.Package || pf.Shared == nil || pf.Shared.On {
 		t.Errorf("fonts %+v %v", pf, err)
 	}
 }
