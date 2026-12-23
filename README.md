@@ -51,8 +51,9 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   not have for its version is left out, and `plan` says so.
 - **Fonts**: core and CJK font sets copied into the prefix and wired up with
   font links and substitutes, so CJK text renders without manual registry work.
-  Fonts of your own (Microsoft YaHei, SimSun) are added in Settings → Fonts;
-  a FlatPark app gets those two once they are ticked in its settings.
+  The real Microsoft YaHei and SimSun, if you have them, are added in Settings →
+  Fonts; a prefix or a FlatPark app uses them once they are chosen in its settings
+  (`cellar config <prefix> winfonts=on`).
 - **Dependencies**: every winetricks verb, searchable, with the common ones
   described.
 - **Apps**: finds installed programs from Start menu shortcuts and `drive_c`,

@@ -74,6 +74,18 @@ func TestAllIncludesTheOthers(t *testing.T) {
 	}
 }
 
+// The other scripts can be had without CJK, and substitute nothing.
+func TestScriptsAlone(t *testing.T) {
+	c := load(t, "font_sets = [\"core\", \"scripts\"]\n")
+	link := c.Registry[linkKey][LinkFont].(map[string]any)["value"].([]any)
+	if link[0] != "{font:@scripts.NotoSans}" || c.Registry[substKey]["SimSun"] != nil || c.Registry[substKey]["Arial"] == nil {
+		t.Errorf("SystemLink %v subst %v", link[:1], c.Registry[substKey])
+	}
+	if !KnownFontSet("all") || !KnownFontSet("scripts") || KnownFontSet("mscore") {
+		t.Error("known font sets")
+	}
+}
+
 func TestFileOverridesLocaleEnv(t *testing.T) {
 	// The file's env wins over what its locale sets.
 	c := load(t, `locale = "ja_JP"

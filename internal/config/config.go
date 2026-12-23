@@ -38,7 +38,7 @@ type Config struct {
 	// Locale is the Windows region, a glibc-style name (zh_CN, ja_JP): UI
 	// language and ANSI code page. "" leaves the host's.
 	Locale string `toml:"locale,omitempty" json:"locale,omitempty"`
-	// FontSets name the FontSets to apply: core, cjk.
+	// FontSets name the FontSets to apply: core, cjk, scripts, or all.
 	FontSets       []string                  `toml:"font_sets,omitempty" json:"font_sets,omitempty"`
 	WindowsVersion string                    `toml:"windows_version,omitempty" json:"windows_version,omitempty"`
 	Env            map[string]string         `toml:"env,omitempty" json:"env,omitempty"`
@@ -90,6 +90,12 @@ type Fonts struct {
 	// Core picks the English core fonts of the core set: "microsoft" or
 	// "liberation"; "" follows cellar's settings ([fonts] core there).
 	Core string `toml:"core,omitempty" json:"core,omitempty"`
+	// Windows takes the real Microsoft YaHei and SimSun of cellar's font
+	// library, in place of the Noto fonts standing in for them, with
+	// the cjk set. nil: not
+	// chosen (reconcile.UsesWindowsFonts). A package's prefix does not ask:
+	// what is in the package's library was put there for it.
+	Windows *bool `toml:"windows,omitempty" json:"windows,omitempty"`
 }
 
 // Addons give the prefix Wine's .NET runtime (Mono) and HTML engine

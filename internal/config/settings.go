@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -25,6 +26,9 @@ type Settings struct {
 	// nil: a GUI older or newer than a package's cellar neither trips over
 	// the field nor empties it.
 	PatchedDLLs *[]string `json:"patched_dlls,omitempty"`
+	// WindowsFonts is [fonts] windows; nil and left alone when unset, as
+	// PatchedDLLs is.
+	WindowsFonts *bool `json:"windows_fonts,omitempty"`
 }
 
 func ReadSettings(path string) (Settings, error) {
@@ -38,7 +42,7 @@ func ReadSettings(path string) (Settings, error) {
 	}
 	st := Settings{Runner: c.Runner, WindowsVersion: c.WindowsVersion,
 		VirtualDesktop: c.VirtualDesktop, DPI: c.DPI, CoreFonts: c.Fonts.Core,
-		Gecko: c.Addons.Gecko, Mono: c.Addons.Mono}
+		Gecko: c.Addons.Gecko, Mono: c.Addons.Mono, WindowsFonts: c.Fonts.Windows}
 	if len(c.PatchedDLLs) > 0 {
 		st.PatchedDLLs = &c.PatchedDLLs
 	}
@@ -107,6 +111,9 @@ func WriteSettings(path string, st Settings) error {
 		core = Literal(st.CoreFonts)
 	}
 	e.SetIn("fonts", "core", core)
+	if st.WindowsFonts != nil {
+		e.SetIn("fonts", "windows", strconv.FormatBool(*st.WindowsFonts))
+	}
 	setAddons(e, st.Gecko, st.Mono)
 	if st.PatchedDLLs != nil {
 		opt("patched_dlls", *st.PatchedDLLs, len(*st.PatchedDLLs) == 0)

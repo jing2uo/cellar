@@ -147,6 +147,29 @@ section.group { background: none; border: none; padding: 0; margin-bottom: 26px;
 .seg button { border: none; border-radius: 0; padding: 6px 9px; line-height: 0; color: var(--mute); background: none; }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--fill2); color: var(--text); }
+.seg.text button { line-height: inherit; padding: 5px 13px; }
+/* The font settings: the source over one table of the library, a group per
+   script with its name at the left; states and buttons line up. */
+.fsource { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 14px; }
+.fsource .grow { flex: 1; min-width: 240px; } .fsource b { font-weight: 600; }
+/* One line whichever is chosen: switching must not move the page. */
+.fsource small { display: block; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flib { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 0 16px; }
+.fgroup { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding: 8px 0; }
+.fgroup + .fgroup { border-top: 1px solid var(--line); }
+.fgroup h3 { margin: 0; padding-top: 9px; font-size: 13px; font-weight: 600; }
+.frow { display: flex; align-items: center; gap: 14px; min-height: 40px; }
+.fname { flex: none; width: 176px; display: flex; align-items: center; gap: 8px; }
+.fname input { width: auto; margin: 0; flex: none; }
+.fname b { font-weight: 500; white-space: nowrap; }
+.fnote { flex: 1; min-width: 0; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fst { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--mute); font-size: 12px; white-space: nowrap; }
+.fst.ok { color: var(--ok); } .fst .ico { width: 13px; height: 13px; }
+.fact { display: flex; gap: 6px; flex: none; }
+.fact button { padding: 3px 11px; font-size: 13px; min-width: 50px; }
+.ffoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; margin-top: 12px; color: var(--mute); font-size: 12px; }
+.ffoot span { flex: 1; min-width: 200px; } .ffoot button { padding: 3px 11px; font-size: 13px; }
+@media (max-width: 860px) { .flib { grid-template-columns: minmax(0, 1fr); } }
 .badge { font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, currentColor 14%, transparent); }
 .s-applied, .item small.s-applied { color: var(--ok); } .s-changed, .s-new, .item small.s-changed, .item small.s-new { color: var(--warn); } .s-error, .item small.s-error { color: var(--err); }
 .changes { font-family: var(--mono); font-size: 12px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow: auto; }
@@ -239,7 +262,6 @@ select:hover:not(:disabled), select[aria-expanded="true"] { background-color: va
 select:focus { outline: none; }
 select:focus-visible:not([aria-expanded="true"]) { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 select:disabled { opacity: .5; }
-select.compact { width: auto; margin: 0; padding-top: 3px; padding-bottom: 3px; }
 .pop { position: fixed; z-index: 60; overflow: auto; padding: 5px; background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.28); font-size: 14px; font-weight: 400; }
 .popt { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 6px 10px; border-radius: 5px; cursor: default; white-space: nowrap; }
@@ -269,28 +291,46 @@ dialog button.danger { color: var(--err); }
 .rrow select { width: auto; margin: 0; }
 .meta button.small { padding: 1px 8px; font-size: 12px; }
 .sechead h2 { margin: 0; }
-.form { display: grid; grid-template-columns: 120px 1fr; gap: 10px 14px; align-items: center; margin: 12px 0; }
-.form label { color: var(--mute); }
-.form input, .form select { margin: 0; }
+/* A prefix's settings: selects at the left, boxes at the right. */
+.form { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px 40px; margin: 16px 0 14px; }
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; align-items: center; align-content: start; }
+.field { display: contents; }
+.vdsize { display: flex; gap: 8px; } .vdsize select { flex: 1; min-width: 0; } .field .vdsize input { flex: none; width: 116px; }
+.field > label { color: var(--mute); }
+.field > label:not([title=""]), .opts h3[title] { cursor: help; text-decoration: underline dotted color-mix(in srgb, var(--mute) 50%, transparent); text-underline-offset: 3px; }
+.field select, .field input { margin: 0; padding-top: 5px; padding-bottom: 5px; text-overflow: ellipsis; }
+.form h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; width: max-content; }
+.opts { padding-left: 32px; border-left: 1px solid var(--line); }
+.opt + h3 { margin-top: 16px; }
+.opt { display: flex; align-items: center; gap: 10px; height: 32px; }
+.opt label { display: flex; align-items: center; gap: 8px; flex: none; }
+.opt input { width: auto; margin: 0; flex: none; }
+.opt select { flex: 0 1 200px; width: auto; min-width: 0; margin: 0; padding: 3px 28px 3px 10px; font-size: 13px; }
+.opt small { min-width: 0; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt small.warn { color: var(--warn); } .opt small.off { display: none; }
+/* A row of the one above it: an elbow from that one's box. */
+.opt.sub { position: relative; padding-left: 26px; }
+.opt.sub::before { content: ""; position: absolute; left: 7px; top: -6px; width: 12px; height: 22px; border: solid var(--line); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 5px; }
+.opt.sub label:has(input:disabled) { opacity: .45; }
+.ficon { grid-column: 1 / -1; }
+.ficon .tabs { margin: 0 0 8px; border-bottom: none; }
+@media (max-width: 720px) { .form { grid-template-columns: minmax(0, 1fr); } .opts { padding-left: 0; border-left: none; } }
 .tools { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
 .tools button { font-size: 12.5px; padding: 3px 10px; }
 .inline { display: flex; gap: 8px; align-items: center; }
 .inline input[type=checkbox] { width: auto; margin: 0; }
-.combo .cq { margin: 0; }
-.clist { margin-top: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.combo { position: relative; } .combo .cq { margin: 0; }
+/* The region reads as a select until it is typed in. */
+.combo .cq:not(:focus) { padding: 5px 32px 5px 12px; cursor: default; border-color: transparent; background: var(--fill) no-repeat right 11px center / 12px 12px
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238b857c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E"); }
+.combo .cq:not(:focus):hover { background-color: var(--fill2); }
+/* Over what is below it, as a select's list is. */
+.clist { position: absolute; z-index: 5; top: 100%; right: 0; min-width: max(100%, 320px); margin-top: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-shadow: 0 10px 30px rgba(0,0,0,.28); }
 .copt { display: flex; justify-content: space-between; gap: 12px; padding: 5px 10px; cursor: default; }
 .copt code { color: var(--mute); font-family: var(--mono); font-size: 12px; }
 .copt.cur { font-weight: 600; }
 .copt.on { background: var(--fill); }
 .clist .empty { padding: 8px 10px; }
-.fsets, .adds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; }
-.fsets label, .adds label { display: flex; gap: 6px; align-items: flex-start; color: var(--text); font-size: 13px; }
-.fsets input, .adds input { width: auto; margin: 3px 0 0; }
-.fsets small, .adds small { color: var(--mute); display: block; }
-.fsets small.warn { color: var(--err); }
-.adds small.aside { display: inline; }
-/* A row whose label carries its note as a tooltip. */
-.form > label[title] { cursor: help; text-decoration: underline dotted color-mix(in srgb, var(--mute) 50%, transparent); text-underline-offset: 3px; }
 .tabs { display: flex; gap: 4px; margin: -4px 0 20px; border-bottom: 1px solid var(--line); }
 .tabs button { border: none; background: none; border-radius: 0; padding: 8px 14px; color: var(--mute); border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
@@ -302,11 +342,6 @@ table.about td { border: none; padding: 4px 0; word-break: break-all; }
 table.about td button { padding: 2px 10px; margin-left: 8px; font-size: 12px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .card.pair select { margin-bottom: 0; }
-.radios { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
-.card.radios { gap: 12px; margin: 0; }
-.radios label { display: flex; gap: 8px; align-items: flex-start; }
-.radios input { width: auto; margin: 3px 0 0; }
-.radios small { color: var(--mute); display: block; }
 .vlist { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
 .vlist summary { position: sticky; top: 0; z-index: 1; padding: 6px 10px; font-size: 12px; font-weight: 600; color: var(--mute);
   background: var(--panel); border-bottom: 1px solid var(--line); cursor: default; user-select: none; }
@@ -337,7 +372,7 @@ h1 .emo { width: 24px; height: 24px; font-size: 20px; }
 .icons button { width: 32px; height: 32px; padding: 0; display: grid; place-items: center; font-size: 18px; line-height: 1; }
 .icons button img { width: 20px; height: 20px; object-fit: contain; }
 .icons button.on { border-color: var(--accent); background: var(--accent-soft); }
-.icons input { width: 64px; text-align: center; }
+.icons input { width: 64px; height: 32px; margin: 0; padding: 0 6px; text-align: center; }
 .icons button[hidden] { display: none; }
 .icpick .tabs { margin: 0 0 6px; flex-wrap: wrap; }
 .icpick .tabs button { padding: 4px 10px; }
@@ -1069,8 +1104,8 @@ function renderImport() {
 
 // ── settings page: cellar's own settings, starting with fonts ─────────────
 const fontSources = () => [
-  ["host-first", t("Prefer installed fonts"), t("Needs the matching Noto or Liberation fonts installed on this machine; the font library fills in what is missing.")],
-  ["library-only", t("Cellar font library only"), t("Ignores this machine's fonts, so it looks the same everywhere.")],
+  ["host-first", t("Prefer installed fonts"), t("The font library fills in what is missing")],
+  ["library-only", t("Cellar font library only"), t("Looks the same on every machine")],
 ];
 
 const settingTabs = () => {
@@ -1090,65 +1125,65 @@ const onTab = (tab) => sel === SETTINGS && setTab === tab && $("#settab");
 // The English core fonts: one or the other, the one chosen used alone.
 // This is the default; a prefix may choose for itself in its settings.
 const coreChoices = () => [
-  ["liberation", t("Liberation (open replacements)"), t("Open source, metric-compatible with Arial, Times New Roman and Courier New, used in their place")],
-  ["microsoft", t("Microsoft core fonts"), t("The original Arial, Times New Roman, Verdana and more; WPF programs need a real Arial")],
+  ["liberation", "Liberation", t("Open replacements"), "liberation"],
+  ["microsoft", t("Microsoft core fonts"), t("The originals; WPF programs need them"), "mscore"],
 ];
 
 async function renderFonts() {
   const [pr, allPacks, running, lib] = await Promise.all([call("Prefs"), call("FontPacks"), call("FontTask"), call("LibraryFonts")]);
   if (!onTab("fonts")) return;
-  // The English core fonts are a choice of two packs, shown with the
-  // choice rather than in the library list.
-  const corePack = { liberation: allPacks.find((p) => p.id === "liberation"), microsoft: allPacks.find((p) => p.id === "mscore") };
-  const packs = allPacks.filter((p) => p.id !== "liberation" && p.id !== "mscore");
-  const packButtons = (p) => `${p.missing ? `<button data-get="${p.id}" title="${t("About {0}", mb(p.missing_size))}">${p.missing === p.files ? t("Download") : t("Download {0} missing", p.missing)}</button>` : ""}
-        ${p.have ? `<button data-rmp="${p.id}">${t("Delete")}</button>` : ""}`;
-  // Microsoft YaHei and SimSun: no pack brings them; one dropped into the
-  // folder is found by its name, whatever the file is called.
-  const winNote = lib.windows.every((w) => w.file) ? t("The originals in the font folder are used")
-    : t("Noto Sans CJK stands in for the missing ones; a few programs that check the font may render wrongly");
-  const winRow = `<div class="rrow"><div class="grow"><b>${t("Microsoft YaHei / SimSun")}</b>
-      ${lib.windows.map((w) => w.file ? `<span class="tag ok" title="${esc(w.families.join(listSeparator()))}">${t("{0}: {1}", esc(t(w.name)), esc(w.file))}</span>`
-        : `<span class="tag warn" title="${esc(w.families.join(listSeparator()))}">${t("{0} not found", esc(t(w.name)))}</span>`).join(" ")}
-      <div class="sub" title="${esc(winNote)}">${winNote}</div></div><button id="wincheck">${t("Check")}</button><button id="addfonts">${t("Add fonts")}</button></div>`;
-  const others = lib.extras.filter((x) => !lib.windows.some((w) => w.file === x.file));
+  const svg = (d) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const good = (text, title = "") => `<span class="fst ok" title="${esc(title)}">${svg('<polyline points="20 6 9 17 4 12"/>')}${text}</span>`;
+  const dim = (text, title = "") => `<span class="fst" title="${esc(title)}">${text}</span>`;
+  const pack = (id) => allPacks.find((p) => p.id === id);
   const packState = (p) => {
-    if (p.have === p.files) return `<span class="tag rec">${t("Downloaded")}</span>`;
-    if (p.host === p.files && pr.fonts.source !== "library-only") return `<span class="tag rec">${t("Available on host")}</span>`;
-    const parts = [];
-    if (p.have) parts.push(t("Downloaded {0}/{1}", p.have, p.files));
-    if (p.host) parts.push(p.host === p.files ? t("Available on host") : t("Available on host {0}/{1}", p.host, p.files));
-    return parts.length ? parts.map((x) => `<span class="tag">${x}</span>`).join(" ") : `<span class="tag">${t("Not downloaded")}</span>`;
+    if (p.have === p.files) return good(t("Downloaded"), mb(p.size));
+    if (p.host === p.files && pr.fonts.source !== "library-only") return good(t("Available on host"));
+    if (p.have) return dim(t("Downloaded {0}/{1}", p.have, p.files));
+    if (p.host) return dim(p.host === p.files ? t("Available on host") : t("Available on host {0}/{1}", p.host, p.files));
+    return dim(mb(p.size), t("Not downloaded"));
   };
+  const packButtons = (p) => `${p.missing ? `<button data-get="${p.id}" title="${t("About {0}", mb(p.missing_size))}">${t("Download")}</button>` : ""}
+    ${p.have ? `<button data-rmp="${p.id}">${t("Delete")}</button>` : ""}`;
+  // One row: a name with its note, how the font stands, what to do about it.
+  const row = (name, note, state, buttons, core = "") => `<div class="frow">
+    <label class="fname">${core ? `<input type="radio" name="core" value="${core}" ${pr.fonts.core === core ? "checked" : ""}>` : ""}<b>${name}</b></label>
+    <span class="fnote" title="${esc(note)}">${esc(note)}</span>${state}${buttons.trim() ? `<div class="fact">${buttons}</div>` : ""}</div>`;
+  const packRow = (id) => { const p = pack(id); return row(esc(t(p.name)), t(p.note), packState(p), packButtons(p)); };
+  const coreRow = ([v, label, note, id]) => { const p = pack(id); return row(label, note, packState(p), packButtons(p), v); };
+  // Microsoft YaHei and SimSun may not be offered for download: the user
+  // imports them, found by their names whatever the files are called.
+  const lack = lib.filter((w) => !w.file).map((w) => t(w.name));
+  const files = lib.filter((w) => w.file).map((w) => t("{0}: {1}", t(w.name), w.file)).join("\n");
+  const winRow = row(t("Microsoft YaHei / SimSun"),
+    lack.length ? t("Import from a Windows you have") : t("Choose it in a prefix's or an app's settings"),
+    !lack.length ? good(t("Imported"), files) : dim(lack.length === lib.length ? t("Not imported") : t("{0} not imported", esc(lack.join(listSeparator()))), files),
+    lack.length ? `<button id="addfonts">${t("Import")}</button>` : "");
+  const group = (name, rows) => `<div class="fgroup"><h3>${name}</h3><div>${rows}</div></div>`;
   $("#settab").innerHTML = `<section class="group">
-      <h2>${t("Font source")}</h2>
-      <div class="card radios">${fontSources().map(([v, label, note]) => `<label><input type="radio" name="src" value="${v}" ${pr.fonts.source === v ? "checked" : ""}>
-        <span>${label}<small>${note}</small></span></label>`).join("")}</div>
-      <h2>${t("Default English core fonts")} <small>${t("used by prefixes that do not choose; each can in its settings")}</small></h2>
-      <div class="rlist">${coreChoices().map(([v, label, note]) => { const p = corePack[v]; return `<div class="rrow">
-        <input type="radio" name="core" id="core-${v}" value="${v}" ${pr.fonts.core === v ? "checked" : ""} style="width:auto;margin:0">
-        <label class="grow" for="core-${v}"><b>${label}</b> ${p ? packState(p) : ""}
-          <div class="sub" title="${esc(note)}">${note}${p ? ` · ${mb(p.size)}` : ""}</div></label>${p ? packButtons(p) : ""}</div>`; }).join("")}</div>
-      <h2>${t("More fonts")}</h2>
-      <div class="rlist">${packs.map((p) => `<div class="rrow"><div class="grow"><b>${esc(t(p.name))}</b> ${packState(p)}
-          <div class="sub" title="${esc(t(p.note))}">${esc(t(p.note))} · ${mb(p.size)}</div></div>
-        ${packButtons(p)}</div>`).join("")}${winRow}</div>
-      ${others.length ? `<div class="meta" style="margin-top:8px">${t("Other fonts in the folder: {0}", esc(others.map((x) => x.file).join(listSeparator())))}</div>` : ""}
+      <div class="card fsource"><div class="grow"><b>${t("Font source")}</b><small>${fontSources().find(([v]) => v === pr.fonts.source)[2]}</small></div>
+        <div class="seg text">${fontSources().map(([v, label]) => `<button data-src="${v}" class="${pr.fonts.source === v ? "on" : ""}" aria-pressed="${pr.fonts.source === v}">${label}</button>`).join("")}</div></div>
+      <div class="flib">
+        ${group(t("English"), coreChoices().map(coreRow).join(""))}
+        ${group(t("CJK"), packRow("cjk") + packRow("cjk-serif") + winRow)}
+        ${group(t("Other scripts"), packRow("scripts"))}
+      </div>
       <div id="fonttask" class="meta"></div>
-      <div class="btnrow" style="margin-top:16px"><button id="fontdir">${t("Open font directory")}</button>
-        <span class="meta">${t("Fonts put here go to every prefix; Microsoft YaHei and SimSun also to the FlatPark apps with them ticked; files that fail to download can be put here by hand")}</span></div>
+      <div class="ffoot"><span>${t("Files of a failed download can be put into the font directory by hand")}</span>
+        <button id="fontdir">${t("Open font directory")}</button><button id="wincheck">${t("Check")}</button></div>
     </section>`;
-  document.querySelectorAll('input[name="src"]').forEach((r) => r.onchange = async () => {
-    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, source: r.value } }); toast(t("Saved")); } catch (e) { fail(e); }
+  document.querySelectorAll("[data-src]").forEach((b) => b.onclick = async () => {
+    if (b.dataset.src === pr.fonts.source) return;
+    try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, source: b.dataset.src } }); toast(t("Saved")); } catch (e) { fail(e); }
     renderFonts();
   });
   document.querySelectorAll('input[name="core"]').forEach((r) => r.onchange = async () => {
     try { await call("SavePrefs", { ...pr, fonts: { ...pr.fonts, core: r.value } }); toast(t("Saved; takes effect at the next program launch")); } catch (e) { fail(e); }
     renderFonts();
   });
-  $("#addfonts").onclick = async () => {
+  if ($("#addfonts")) $("#addfonts").onclick = async () => {
     let n = 0;
-    try { n = await call("AddFonts"); if (n) toast(t("Added; takes effect at the next program launch")); } catch (e) { fail(e); }
+    try { n = await call("AddFonts"); if (n) toast(t("Imported to the font library")); } catch (e) { fail(e); }
     renderFonts();
   };
   $("#wincheck").onclick = async () => { await renderFonts(); toast(t("Font folder checked")); };
@@ -1665,7 +1700,7 @@ function runExe(name) {
 // Region and font sets: the locale sets the Windows UI language and code
 // page; each font set maps one script's Windows fonts to host fonts.
 const localeName = (id) => (env.locales.find((l) => l.id === id) || { name: id }).name;
-const fontSetName = (id) => { const f = env.font_sets.find((x) => x.id === id); return f ? t(f.name) : id; };
+const fontSetName = (id) => { if (id === "all") return t("All"); const f = env.font_sets.find((x) => x.id === id); return f ? t(f.name) : id; };
 const corePackName = (pack) => pack === "mscore" ? t("Microsoft") : "Liberation";
 // localeField is the region picker: a box that filters the list by code or
 // name as you type. It starts on the prefix's locale, else the host's,
@@ -1680,49 +1715,40 @@ function localeLabel(id) {
   const l = env.locales.find((l) => l.id === id);
   return `${l ? l.name + " " : ""}${id}${id === env.host_locale ? t("(system)") : ""}`;
 }
-// fontField lists the sets with what each would use here: the font found
-// (host, runtime or library), the winetricks verb installed instead, or a
-// pointer to the settings page to download it.
-// core, when given (a prefix's [fonts] core, "" following cellar's
-// settings, whose choice is globalCore), adds the English core fonts
-// picker beside the English set.
-// extra is one more box, after the sets.
-const fontField = (sets, core, globalCore, extra = "") => `<div class="fsets">${env.font_sets.map((f) =>
-  `<label title="${esc(t(f.note))}"><input type="checkbox" value="${f.id}" ${sets.includes(f.id) ? "checked" : ""}><span>${esc(t(f.name))}${f.id === "core" && core !== undefined ? coreSelect(core, globalCore) : ""}<small data-fs="${f.id}">${t("Looking for fonts…")}</small></span></label>`).join("")}${extra}</div>`;
-const coreSelect = (core, globalCore) => `<select id="corefonts" class="compact" style="margin-left:8px">
-    <option value="" ${!core ? "selected" : ""}>${t("Global default ({0})", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))}</option>
-    <option value="microsoft" ${core === "microsoft" ? "selected" : ""}>${t("Microsoft core fonts")}</option>
-    <option value="liberation" ${core === "liberation" ? "selected" : ""}>Liberation</option></select>`;
-// sharedField is the box beside the sets that gives a package the Microsoft
-// YaHei and SimSun of Cellar's library (lib); shared is what it has of
-// them. It has no value: it is no font set.
-const sharedField = (lib, shared) => {
-  const have = lib.windows.filter((w) => w.file).map((w) => t(w.name));
-  const missing = lib.windows.filter((w) => !w.file).map((w) => t(w.name));
-  const add = missing.length ? t("{0} not found; add it in {1}", esc(missing.join(listSeparator())), `<a href="#" id="sharedset">${t("Settings → Fonts")}</a>`) : "";
-  const note = [have.length ? "→ " + t("the originals in Cellar's font library") : "", add].filter(Boolean).join("<br>");
-  return `<label title="${esc(t("Copies the originals from Cellar's font library into this app's, in place of the Noto fonts standing in for them"))}">
-    <input type="checkbox" id="sharedfonts" ${shared.on ? "checked" : ""} ${have.length || shared.on ? "" : "disabled"}><span>${t("YaHei / SimSun supplement")}<small>${note}</small></span></label>`;
-};
-const readCore = (d) => d.querySelector("#corefonts")?.value || "";
+// fontFields are the font sets, a box each. English has which fonts beside
+// it (core: the prefix's own choice, "" following cellar's settings,
+// globalCore), CJK the Microsoft YaHei and SimSun of Cellar's library (lib)
+// on a row under it; shared says it has them. Nothing here comes or goes
+// with a box, only turns grey: the dialog must not change its height.
+function fontFields(sets, core, globalCore, lib, shared) {
+  const real = lib.some((w) => w.file) || shared.on;
+  const pick = `<select id="corefonts">${[["", t("Global default ({0})", corePackName(globalCore === "microsoft" ? "mscore" : "liberation"))], ["liberation", "Liberation"], ["microsoft", t("Microsoft core fonts")]]
+    .map(([v, l]) => `<option value="${v}" ${v === core ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  const under = `<div class="opt sub"><label><input type="checkbox" id="realcjk" ${shared.on ? "checked" : ""} ${real ? "" : "data-none"}>${t("Use the real YaHei / SimSun")}</label>${real ? "" : `<small><a href="#" data-goset>${t("Import")}</a></small>`}</div>`;
+  return env.font_sets.map((f) => `<div class="opt"><label title="${esc(t(f.note))}"><input type="checkbox" id="f-${f.id}" ${sets.includes(f.id) || sets.includes("all") ? "checked" : ""}>${esc(t(f.name))}</label>${f.id === "core" ? pick : ""}<small class="warn" data-fs="${f.id}"></small></div>${f.id === "cjk" ? under : ""}`).join("");
+}
+// readShared: whether CJK has the real YaHei and SimSun; null without CJK
+// or without the fonts, where it does not matter and is left as it was.
+const readShared = (d) => { const b = d.querySelector("#realcjk"); return b.disabled ? null : b.checked; };
+const readCore = (d) => d.querySelector("#corefonts").value;
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
 // bytes is a size for a clean-up: KB below a megabyte, MB and GB above.
 const bytes = (n) => n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? mb(n) : `${Math.ceil(n / 1024)} KB`;
-// wireFonts makes "all" carry the sets it includes: ticked, it ticks and
-// locks them.
+// wireFonts greys out what goes with a font set that is not ticked; it gives
+// the function to call after a box is set from here.
 function wireFonts(d, name = "") {
-  const all = env.font_sets.find((f) => f.includes);
-  const boxes = (ids) => ids.map((id) => d.querySelector(`.fsets input[value="${id}"]`)).filter(Boolean);
-  const pick = d.querySelector("#corefonts");
+  const c = (s) => d.querySelector(s), real = c("#realcjk"), core = c("#corefonts");
   const sync = () => {
-    const on = d.querySelector(`.fsets input[value="${all.id}"]`).checked;
-    boxes(all.includes).forEach((b) => { if (on) b.checked = true; b.disabled = on; });
-    if (pick) pick.disabled = !d.querySelector('.fsets input[value="core"]').checked;
+    core.disabled = !c("#f-core").checked;
+    real.disabled = !c("#f-cjk").checked || "none" in real.dataset;
+    d.querySelectorAll("[data-fs]").forEach((e) => e.classList.toggle("off", !c("#f-" + e.dataset.fs).checked));
   };
-  d.querySelector(`.fsets input[value="${all.id}"]`).addEventListener("change", sync);
-  d.querySelector('.fsets input[value="core"]')?.addEventListener("change", sync);
-  if (pick) pick.onchange = () => showFontStatus(d, name);
+  d.querySelectorAll('input[id^="f-"]').forEach((b) => b.addEventListener("change", sync));
+  core.addEventListener("change", () => showFontStatus(d, name));
+  const goset = c("[data-goset]");
+  if (goset) goset.onclick = (ev) => { ev.preventDefault(); d.close(); openSettings("fonts"); };
   sync();
+  return sync;
 }
 // showFontStatus tells what each font set would use, for the prefix name
 // ("": a new one): cellar's library, or a package's own, whose missing
@@ -1731,25 +1757,23 @@ async function showFontStatus(d, name = "") {
   let pf;
   try { pf = await call("PrefixFonts", name, readCore(d)); } catch { return; }
   for (const s of pf.sets) {
-    const el = d.querySelector(`[data-fs="${s.id}"]`);
+    // An older package's cellar calls it "all".
+    const el = d.querySelector(`[data-fs="${s.source === "scripts" ? "scripts" : s.id}"]`);
     if (!el) continue;
-    el.classList.remove("warn");
-    const where = { host: t("(host)"), runtime: t("(included with Cellar)"), library: t("(downloaded)") }[s.source];
-    if (s.source === "scripts") {
-      el.textContent = s.have === s.total ? t("{1} of {0} scripts have a font", s.total, s.have) : t("{1} of {0} scripts have a font; download the rest in Settings → Fonts", s.total, s.have);
-      continue;
-    }
-    if (s.family) { el.textContent = `→ ${s.family}${where || ""}`; continue; }
+    el.textContent = el.title = "";
+    const where = { host: t("(host)"), runtime: t("(included with Cellar)"), library: t("(downloaded)") }[s.source] || "";
+    const uses = s.source === "scripts" ? t("{1} of {0} scripts have a font", s.total, s.have || 0) : s.family ? s.family + where : "";
+    const set = env.font_sets.find((f) => f.id === el.dataset.fs);
+    el.closest(".opt").querySelector("label").title = [t(set.note), uses].filter(Boolean).join("\n");
+    if (s.family || s.have) continue;
     // Missing: the set's fonts have to be downloaded into the library.
-    el.classList.add("warn");
+    el.title = t("No usable font");
     if (pf.package && !s.pack) { el.textContent = "⚠ " + t("No usable font"); continue; }
-    if (pf.package) {
-      el.innerHTML = "⚠ " + t("No usable font: {0}", `<a href="#" data-getpack>${t("download it into this app's font library")}</a>`);
-      el.querySelector("[data-getpack]").onclick = (ev) => { ev.preventDefault(); getPackageFonts(d, name, s.pack, el); };
-      continue;
-    }
-    el.innerHTML = "⚠ " + t("No usable font; download it in {0}", `<a href="#" data-goset>${t("Settings → Fonts")}</a>`);
-    el.querySelector("[data-goset]").onclick = (ev) => { ev.preventDefault(); d.close(); openSettings("fonts"); };
+    el.innerHTML = `⚠ <a href="#">${t("Download font")}</a>`;
+    el.querySelector("a").onclick = (ev) => {
+      ev.preventDefault();
+      if (pf.package) getPackageFonts(d, name, s.pack, el); else { d.close(); openSettings("fonts"); }
+    };
   }
 }
 // getPackageFonts downloads a pack into a package's library (its cellar
@@ -1822,19 +1846,17 @@ function wireLocale(d, onPick) {
   list.onmouseup = () => { if (!list.hidden) q.focus(); };
 }
 const readLocale = (d) => d.querySelector("#loc").dataset.value;
-// readFonts is what the boxes say: "all" alone stands for what it includes.
+// readFonts is the sets ticked; every one is written as "all".
 const readFonts = (d) => {
-  const on = [...d.querySelectorAll(".fsets input[value]:checked")].map((i) => i.value);
-  const all = env.font_sets.find((f) => f.includes);
-  return on.includes(all.id) ? [all.id] : on;
+  const on = env.font_sets.map((f) => f.id).filter((id) => d.querySelector(`#f-${id}`).checked);
+  return on.length === env.font_sets.length ? ["all"] : on;
 };
 const LOCALE_NOTE = () => t("Windows UI language and code page; change it if old software shows garbled text");
-const FONTS_NOTE = () => t("Missing characters are filled in with Noto fonts, managed in Settings → Fonts");
 // addonField is the [addons] boxes. On, the prefix uses Wine's Gecko / Mono
 // where they are found unpacked, else Wine offers the download.
 function addonField(gecko, mono) {
-  const box = (id, on, name, note) => `<label><input type="checkbox" id="${id}" ${on ? "checked" : ""}><span>${name} <small class="aside">${note}</small></span></label>`;
-  return `<div class="adds">${box("gecko", gecko, "Gecko", t("Built-in browser (IE, web controls)"))}${box("mono", mono, "Mono", t(".NET programs"))}</div>`;
+  const box = (id, on, name, note) => `<div class="opt"><label><input type="checkbox" id="${id}" ${on ? "checked" : ""}>${name}<small>${note}</small></label></div>`;
+  return box("gecko", gecko, "Gecko", t("Built-in browser (IE, web controls)")) + box("mono", mono, "Mono", t(".NET programs"));
 }
 const ADDONS_NOTE = () => t("Wine components, on only for programs that need them; Wine offers the download when they are missing");
 const WINVER = [["win11", "Windows 11"], ["win10", "Windows 10"], ["win81", "Windows 8.1"], ["win7", "Windows 7"], ["winxp", "Windows XP"]];
@@ -1844,28 +1866,50 @@ const DPIS = () => [[0, t("Automatic (follow system Xft.dpi)")], [96, "100%"], [
 // so it follows a change of screen), the virtual desktop sizes Wine takes on
 // this screen, and any other size typed in (cellar makes Wine take that one
 // too).
-function sizeField(cur, ds) {
+function sizeFields(cur, ds) {
   const custom = !!cur && cur !== "auto" && !ds.sizes.includes(cur);
-  const pick = custom ? "custom" : cur || "auto";
-  return `<select id="vdsize" class="compact"><option value="auto" ${pick === "auto" ? "selected" : ""}>${ds.auto ? t("Fit the screen ({0})", ds.auto) : t("Fit the screen")}</option>${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t(" (screen size)") : ""}</option>`).join("")}
-      <option value="custom" ${custom ? "selected" : ""}>${t("Custom")}</option></select>
-    <input id="vdres" placeholder="1600x1000" value="${esc(custom ? cur : "")}" style="width:120px;margin:0" ${custom ? "" : "hidden"}>`;
+  const pick = custom ? "custom" : cur || "off";
+  // The largest first: "2560x1440" by width, then height.
+  const sizes = [...ds.sizes].sort((a, b) => { const [w, h] = a.split("x"), [x, y] = b.split("x"); return x - w || y - h; });
+  const opts = [["off", t("Off")], ["auto", ds.auto ? t("Fit the screen ({0})", ds.auto) : t("Fit the screen")], ["custom", t("Custom")], ...sizes.map((v) => [v, v])];
+  return field(t("Virtual desktop"), `<div class="vdsize"><select id="vdsize">${opts.map(([v, l]) => `<option value="${v}" ${v === pick ? "selected" : ""}>${l}</option>`).join("")}</select><input id="vdres" placeholder="1600x1000" value="${esc(custom ? cur : "")}"></div>`, t("Open all programs in one Wine desktop window"));
 }
 function wireSize(d) {
-  const on = d.querySelector("#vd"), size = d.querySelector("#vdsize"), res = d.querySelector("#vdres");
-  const sync = () => { size.disabled = res.disabled = !on.checked; res.hidden = size.value !== "custom"; };
-  on.onchange = size.onchange = () => { sync(); if (!res.hidden) res.focus(); };
+  const size = d.querySelector("#vdsize"), res = d.querySelector("#vdres");
+  const sync = () => { res.hidden = size.value !== "custom"; };
+  size.onchange = () => { sync(); if (size.value === "custom") res.focus(); };
   sync();
 }
 // readSize is "" (off), the size, or throws on a custom one that is no WxH.
 function readSize(d) {
-  if (!d.querySelector("#vd").checked) return "";
   const v = d.querySelector("#vdsize").value;
-  if (v !== "custom") return v;
+  if (v !== "custom") return v === "off" ? "" : v;
   const c = d.querySelector("#vdres").value.trim().toLowerCase();
   if (!/^[1-9]\d*x[1-9]\d*$/.test(c)) throw new Error(t("Write the virtual desktop size as WIDTHxHEIGHT, for example 1600x1000"));
   return c;
 }
+
+// A prefix's settings, the same for a new one: at the left what is one of
+// several, a select each; at the right what is on or off, a box each; the
+// icon under both.
+const field = (name, control, note = "") => `<div class="field"><label title="${esc(note)}">${name}</label><div>${control}</div></div>`;
+function prefixForm({ st, ds, lib, shared, core, name = "", runner, icon }) {
+  const dpis = DPIS();
+  if (st.dpi && !dpis.some(([v]) => v === st.dpi)) dpis.push([st.dpi, String(st.dpi)]);
+  return `<div class="form"><div><h3>${t("System")}</h3><div class="fields">
+      ${name ? field(t("Name"), name) : ""}${runner}
+      ${field(t("Windows version"), `<select id="wv"><option value="">${t("Default (Windows 10)")}</option>${WINVER.map(([v, l]) => `<option value="${v}" ${st.windows_version === v ? "selected" : ""}>${l}</option>`).join("")}</select>`)}
+      ${field(t("Locale"), localeField(st.locale), LOCALE_NOTE())}
+      ${field(t("Scaling (DPI)"), `<select id="dpi">${dpis.map(([v, l]) => `<option value="${v}" ${st.dpi === v ? "selected" : ""}>${l}${v && String(v) !== l ? t("({0})", v) : ""}</option>`).join("")}</select>`)}
+      ${sizeFields(st.virtual_desktop, ds)}
+    </div></div><div class="opts">
+      <h3>${t("Fonts")}</h3>${fontFields(st.font_sets, st.core_fonts || "", core, lib, shared)}
+      <h3 title="${esc(ADDONS_NOTE())}">${t("Components")}</h3>${addonField(st.gecko, st.mono)}
+    </div>${icon ? `<div class="ficon"><h3>${t("Icon")}</h3>${icon}</div>` : ""}
+  </div><div id="e" class="err"></div>`;
+}
+const readForm = (d) => ({ locale: readLocale(d), font_sets: readFonts(d), core_fonts: readCore(d), windows_version: d.querySelector("#wv").value,
+  virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value, gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked });
 
 // iconField picks a prefix's icon: an emoji of the row, one typed in, or
 // the icon of one of its apps. The one chosen is in data-icon ("" default).
@@ -1907,47 +1951,30 @@ async function settings(name) {
   let st, ds, pf, lib;
   try { [st, ds, pf, lib] = await Promise.all([call("Settings", name), call("DesktopSizes"), call("PrefixFonts", name, ""), call("LibraryFonts")]); } catch (e) { fail(e); return; }
   // A package runs with its own Wine: its runner shows, not to be changed.
-  const pkg = isPkg(rowOf(name));
+  const pkg = isPkg(rowOf(name)), shared = pf.shared || { on: false };
   dialog(`<b>${t("{0} settings", esc(label(name)))}</b>
-    <div class="form">
-      ${pkg ? `<label title="${esc(t("A FlatPark app runs with its own Wine; it cannot be changed here."))}">runner</label><div class="meta">${esc(st.runner || t("the app's own"))}</div>`
-        : `<label title="${esc(t("On a switch to another Wine version, saving updates the prefix with it; going back to an older one may break it."))}">runner</label>${runnerField(st.runner)}`}
-      <label>${t("Windows version")}</label><select id="wv"><option value="">${t("Default (Windows 10)")}</option>${WINVER.map(([v, label]) => `<option value="${v}" ${st.windows_version === v ? "selected" : ""}>${label}</option>`).join("")}</select>
-      <label title="${esc(t("Open all programs in one Wine desktop window"))}">${t("Virtual desktop")}</label><div class="inline"><input type="checkbox" id="vd" ${st.virtual_desktop ? "checked" : ""}>
-        ${sizeField(st.virtual_desktop, ds)}</div>
-      <label>${t("Scaling (DPI)")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}" ${st.dpi === v ? "selected" : ""}>${label}${v ? t("({0})", v) : ""}</option>`).join("")}
-        ${st.dpi && !DPIS().some(([v]) => v === st.dpi) ? `<option value="${st.dpi}" selected>${st.dpi}</option>` : ""}</select>
-      <label title="${esc(LOCALE_NOTE())}">${t("Locale")}</label>${localeField(st.locale)}
-      <label title="${esc(pkg ? t("Characters the UI lacks come from Noto fonts, in this app's own font library") : FONTS_NOTE())}">${t("Fonts")}</label>${fontField(st.font_sets, st.core_fonts || "", pf.core, pf.shared ? sharedField(lib, pf.shared) : "")}
-      <label title="${esc(ADDONS_NOTE())}">${t("Components")}</label>${addonField(st.gecko, st.mono)}
-      ${pkg ? "" : `<label title="${esc(t("The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps"))}">${t("Icon")}</label>${iconField(rowOf(name))}`}
-    </div>
-    <div id="e" class="err"></div>
+    ${prefixForm({ st, ds, lib, shared, core: pf.core, icon: pkg ? "" : iconField(rowOf(name)),
+      runner: pkg ? field("Runner", `<select disabled><option>${esc(st.runner || t("the app's own"))}</option></select>`, t("A FlatPark app runs with its own Wine; it cannot be changed here."))
+        : field("Runner", runnerField(st.runner), t("On a switch to another Wine version, saving updates the prefix with it; going back to an older one may break it.")) })}
     <div class="row"><button id="c">${t("Cancel")}</button><button id="s" class="primary">${t("Save and apply")}</button></div>`, (d) => {
     wireLocale(d);
     wireFonts(d, name);
     wireSize(d);
     showFontStatus(d, name);
     if (!pkg) wireIcon(d);
-    // Without a font set the app's library is not used at all.
-    const shared = d.querySelector("#sharedfonts");
-    const canShare = shared && !shared.disabled;
-    const syncShared = () => { shared.disabled = !readFonts(d).length; };
-    if (canShare) { d.querySelectorAll(".fsets input[value]").forEach((b) => b.addEventListener("change", syncShared)); syncShared(); }
-    const goset = d.querySelector("#sharedset");
-    if (goset) goset.onclick = (ev) => { ev.preventDefault(); d.close(); openSettings("fonts"); };
     d.querySelector("#c").onclick = () => d.close();
     d.querySelector("#s").onclick = async () => {
       try {
-        const next = { ...st, runner: pkg ? st.runner : d.querySelector("#rn").value, locale: readLocale(d), font_sets: readFonts(d), core_fonts: readCore(d), windows_version: d.querySelector("#wv").value,
-          virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value,
-          gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked };
+        const next = { ...st, ...readForm(d) }, real = readShared(d);
+        if (!pkg) next.runner = d.querySelector("#rn").value;
         if (!pkg) {
+          // Written once changed: a prefix that never chose stays so.
+          if (real !== null && real !== shared.on) next.windows_fonts = real;
           const ic = readIcon(d);
           if (ic !== (rowOf(name).icon || "")) { await call("SetPrefixIcon", name, ic); rowOf(name).icon = ic; renderList(); }
         }
         await call("SaveSettings", name, next);
-        if (canShare) await call("SharePackageFonts", name, shared.checked);
+        if (pkg && (real || (real === false && shared.on))) await call("SharePackageFonts", name, real);
         d.close(); await applyNow(name);
       }
       catch (e) { d.querySelector("#e").textContent = e.message || e; }
@@ -2173,31 +2200,19 @@ function runnerField(cur) {
 // newPrefix asks for a name and the settings dialog's fields.
 async function newPrefix() {
   if (!env.runners.length) { openSettings("runner"); return; }
-  let pr, ds;
-  try { [pr, ds] = await Promise.all([call("Prefs"), call("DesktopSizes")]); } catch (e) { fail(e); return; }
+  let pr, ds, lib;
+  try { [pr, ds, lib] = await Promise.all([call("Prefs"), call("DesktopSizes"), call("LibraryFonts")]); } catch (e) { fail(e); return; }
   dialog(`<b>${t("New prefix")}</b>
-    <div class="form">
-      <label>${t("Name")}</label><input id="n" placeholder="${t("For example, wechat")}">
-      <label>runner</label>${runnerField("")}
-      <label>${t("Windows version")}</label><select id="wv"><option value="">${t("Default (Windows 10)")}</option>${WINVER.map(([v, label]) => `<option value="${v}">${label}</option>`).join("")}</select>
-      <label title="${esc(t("Open all programs in one Wine desktop window"))}">${t("Virtual desktop")}</label><div class="inline"><input type="checkbox" id="vd">
-        ${sizeField("", ds)}</div>
-      <label>${t("Scaling (DPI)")}</label><select id="dpi">${DPIS().map(([v, label]) => `<option value="${v}">${label}${v ? t("({0})", v) : ""}</option>`).join("")}</select>
-      <label title="${esc(LOCALE_NOTE())}">${t("Locale")}</label>${localeField(env.host_locale)}
-      <label title="${esc(FONTS_NOTE())}">${t("Fonts")}</label>${fontField(env.default_font_sets, "", pr.fonts.core)}
-      <label title="${esc(ADDONS_NOTE())}">${t("Components")}</label>${addonField(false, false)}
-      <label title="${esc(t("The icon in the sidebar and the title: an emoji, or the icon of one of this prefix's apps"))}">${t("Icon")}</label>${iconField({ icon: "", apps: [] })}
-    </div>
-    <div id="e" class="err"></div><div class="row"><button id="c">${t("Cancel")}</button><button id="k" class="primary">${t("Create")}</button></div>`, (d) => {
+    ${prefixForm({ ds, lib, shared: { on: false }, core: pr.fonts.core, icon: iconField({ icon: "", apps: [] }), runner: field("Runner", runnerField("")),
+      st: { locale: env.host_locale, font_sets: env.default_font_sets, windows_version: "", virtual_desktop: "", dpi: 0 },
+      name: `<input id="n" placeholder="${t("For example, wechat")}">` })}
+    <div class="row"><button id="c">${t("Cancel")}</button><button id="k" class="primary">${t("Create")}</button></div>`, (d) => {
     d.querySelector("#c").onclick = () => d.close();
-    // The region decides CJK until the boxes are touched.
+    // The region decides CJK until its box is touched.
+    const cjk = d.querySelector("#f-cjk"), syncFonts = wireFonts(d);
     let touched = false;
-    d.querySelectorAll(".fsets input").forEach((b) => b.addEventListener("change", () => { touched = true; }));
-    wireLocale(d, (l) => {
-      const cjk = d.querySelector('.fsets input[value="cjk"]');
-      if (!touched && l && !cjk.disabled) cjk.checked = !!l.cjk;
-    });
-    wireFonts(d);
+    cjk.addEventListener("change", () => { touched = true; });
+    wireLocale(d, (l) => { if (!touched && l) { cjk.checked = !!l.cjk; syncFonts(); } });
     wireSize(d);
     showFontStatus(d);
     wireIcon(d);
@@ -2206,9 +2221,7 @@ async function newPrefix() {
       const n = d.querySelector("#n").value.trim();
       const k = d.querySelector("#k");
       let st;
-      try { st = { runner: d.querySelector("#rn").value, locale: readLocale(d), font_sets: readFonts(d), core_fonts: readCore(d),
-        windows_version: d.querySelector("#wv").value, virtual_desktop: readSize(d), dpi: +d.querySelector("#dpi").value,
-        gecko: d.querySelector("#gecko").checked, mono: d.querySelector("#mono").checked }; }
+      try { st = { runner: d.querySelector("#rn").value, ...readForm(d) }; if (readShared(d)) st.windows_fonts = true; }
       catch (e) { d.querySelector("#e").textContent = e.message || e; return; }
       k.disabled = true; k.textContent = t("Creating…");
       try { const id = await call("Create", n, st, readIcon(d)); sel = n; d.close(); await load(); if (id) watchTask(n, id); }
