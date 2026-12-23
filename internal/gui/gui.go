@@ -875,8 +875,9 @@ type PatchInfo struct {
 	Wine      string              `json:"wine"`      // 11.0; "" when it could not be told
 	Supported bool                `json:"supported"` // the runner takes patched DLLs
 	DLLs      []PatchDLL          `json:"dlls"`
-	Wrong     []runner.WrongPatch `json:"wrong"`  // among them, but not for this Wine: not used
-	Others    []string            `json:"others"` // other Wine versions the library has DLLs for
+	Wrong     []runner.WrongPatch `json:"wrong"`   // among them, but not for this Wine: not used
+	Others    []string            `json:"others"`  // other Wine versions the library has DLLs for
+	Shipped   bool                `json:"shipped"` // DLLs came with the package, not from the user's library
 }
 
 // PatchDLL is one DLL by name, both builds of it.
@@ -886,29 +887,30 @@ type PatchDLL struct {
 	X64  bool   `json:"x64"`
 }
 
-// patchTarget is a prefix's library of patched DLLs (a package has its own)
-// and its Wine version; ok is false for a runner that takes none.
-func (s *Service) patchTarget(name string) (library, wine string, ok bool, err error) {
-	library = runner.PatchLibrary()
+// patchTarget is where a prefix's patched DLLs are taken from and its Wine
+// version; ok is false for a runner that takes none. The first of dirs is
+// its library (a package has its own), the one to add to; a package may
+// ship more.
+func (s *Service) patchTarget(name string) (dirs []string, wine string, ok bool, err error) {
 	if pk, is, err := s.pkgOf(name); is {
 		if err != nil {
-			return "", "", false, err
+			return nil, "", false, err
 		}
 		pl, err := pk.Plan()
 		if err != nil {
-			return "", "", false, pkgErr(err)
+			return nil, "", false, pkgErr(err)
 		}
-		return filepath.Join(pk.Data, "patches"), strings.TrimPrefix(pl.Wine, "wine-"), true, nil
+		return []string{filepath.Join(pk.Data, "patches"), runner.PackagePatches(pk.Files)}, strings.TrimPrefix(pl.Wine, "wine-"), true, nil
 	}
 	p, c, err := open(name)
 	if err != nil {
-		return "", "", false, err
+		return nil, "", false, err
 	}
 	if r, err := runner.ForPrefix(p.Pfx, c.Runner, nil); err == nil {
 		wine = strings.TrimPrefix(r.Version(), "wine-")
 		ok = r.TakesPatches()
 	}
-	return library, wine, ok, nil
+	return runner.PatchDirs(), wine, ok, nil
 }
 
 func patchDLLs(files []string) []PatchDLL {
@@ -930,21 +932,29 @@ func patchDLLs(files []string) []PatchDLL {
 }
 
 func (s *Service) PatchInfo(name string) (PatchInfo, error) {
-	info := PatchInfo{DLLs: []PatchDLL{}, Wrong: []runner.WrongPatch{}, Others: []string{}}
-	lib, wine, ok, err := s.patchTarget(name)
+	dirs, wine, ok, err := s.patchTarget(name)
 	if err != nil {
-		return info, err
+		return patchInfo(nil, "", false), err
 	}
-	info.Wine, info.Supported = wine, ok
-	for _, set := range runner.Patches(lib) {
-		if set.Wine == wine {
-			info.DLLs = patchDLLs(set.Files)
-			info.Wrong = append(info.Wrong, set.Wrong...)
-		} else {
-			info.Others = append(info.Others, set.Wine)
+	return patchInfo(dirs, wine, ok), nil
+}
+
+// patchInfo looks in dirs as the runner does: the DLLs shown are those used.
+func patchInfo(dirs []string, wine string, ok bool) PatchInfo {
+	info := PatchInfo{Wine: wine, Supported: ok, DLLs: []PatchDLL{}, Wrong: []runner.WrongPatch{}, Others: []string{}}
+	if set := runner.PatchesFor(wine, dirs); set != nil {
+		info.DLLs = patchDLLs(set.Files)
+		info.Wrong = append(info.Wrong, set.Wrong...)
+		info.Shipped = filepath.Dir(set.Dir) != dirs[0]
+	}
+	for _, d := range dirs {
+		for _, set := range runner.Patches(d) {
+			if set.Wine != wine && !slices.Contains(info.Others, set.Wine) {
+				info.Others = append(info.Others, set.Wine)
+			}
 		}
 	}
-	return info, nil
+	return info
 }
 
 // AddedPatches is what adding files did: the DLLs copied, by Wine version,
@@ -981,11 +991,11 @@ func (s *Service) AddPatches(name string) (AddedPatches, error) {
 // say theirs.
 func (s *Service) AddPatchFiles(name string, files []string, wine string) (AddedPatches, error) {
 	out := AddedPatches{Added: []AddedPatch{}, Unknown: []string{}, Files: files}
-	lib, _, _, err := s.patchTarget(name)
+	dirs, _, _, err := s.patchTarget(name)
 	if err != nil {
 		return out, err
 	}
-	added, err := runner.AddPatches(lib, files, strings.TrimSpace(wine))
+	added, err := runner.AddPatches(dirs[0], files, strings.TrimSpace(wine))
 	if unknown := (*runner.UnknownWineError)(nil); errors.As(err, &unknown) {
 		out.Unknown = unknown.Names
 		return out, nil
@@ -999,10 +1009,11 @@ func (s *Service) AddPatchFiles(name string, files []string, wine string) (Added
 // OpenPatchDir shows the prefix's library in the file manager, at the
 // directories its Wine's DLLs go in.
 func (s *Service) OpenPatchDir(name string) error {
-	dir, wine, ok, err := s.patchTarget(name)
+	dirs, wine, ok, err := s.patchTarget(name)
 	if err != nil {
 		return err
 	}
+	dir := dirs[0]
 	if ok && wine != "" {
 		dir = filepath.Join(dir, wine)
 		for _, arch := range []string{"i386-windows", "x86_64-windows"} {

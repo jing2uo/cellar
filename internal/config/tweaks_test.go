@@ -91,10 +91,23 @@ func TestTweakKeepsSpelling(t *testing.T) {
 }
 
 func TestTweakPartAndHandSet(t *testing.T) {
-	// One of soft-render's two values: neither off nor on.
+	// One of soft-render's two values: on in part, and either way out is clean.
 	text := "[env]\nWEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = \"--disable-gpu\"\n"
-	if got := stateOf(t, text, "soft-render"); got != "" {
+	if got := stateOf(t, text, "soft-render"); got != TweakPart {
 		t.Errorf("half set: %q", got)
+	}
+	for _, to := range []string{"off", "on"} {
+		out, err := SetTweak(text, "soft-render", to)
+		if err != nil {
+			t.Fatalf("half set to %s: %v", to, err)
+		}
+		if got := stateOf(t, out, "soft-render"); got != to {
+			t.Errorf("half set to %s: %q", to, got)
+		}
+	}
+	// One value as wanted, the other set to something else: by hand.
+	if got := stateOf(t, text+"[registry.'HKCU\\Software\\Microsoft\\Avalon.Graphics']\nDisableHWAcceleration = 0\n", "soft-render"); got != "" {
+		t.Errorf("one value differs: %q", got)
 	}
 	if got := stateOf(t, "[registry.'HKCU\\Software\\Wine\\Direct3D']\nrenderer = \"gdi\"\n", "d3d-renderer"); got != "" {
 		t.Errorf("unknown renderer: %q", got)

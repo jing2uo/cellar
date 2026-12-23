@@ -203,8 +203,6 @@ label.twrow { cursor: pointer; } label.twrow:hover { background: color-mix(in sr
   box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
 .switch input:checked + span { background: var(--accent); }
 .switch input:checked + span::after { transform: translateX(16px); }
-.switch input:indeterminate + span { background: var(--warn); }
-.switch input:indeterminate + span::after { transform: translateX(8px); }
 .switch input:focus-visible + span { box-shadow: 0 0 0 3px var(--accent-soft); }
 .diffbox { margin-top: 18px; }
 .diffbox .changes { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 8px 12px; }
@@ -1592,7 +1590,6 @@ async function advanced(name) {
         return;
       }
       body.innerHTML = `<div class="twlist">${tweakList.map(tweakRow(state)).join("")}</div>${diffView(orig, text)}`;
-      body.querySelectorAll("input[data-tw]").forEach((b) => { b.indeterminate = state[b.dataset.tw] === ""; });
       body.querySelectorAll("[data-tw]").forEach((el) => el.onchange = async () => {
         const choice = el.type === "checkbox" ? (el.checked ? "on" : "off") : el.value;
         err.textContent = "";
@@ -1643,7 +1640,7 @@ function patchTab(info, on, ask1) {
   const row = (name, note, checked, can) => `<label class="twrow"><code>${esc(name)}</code><span class="twnote">${note}</span>
     <span class="switch"><input type="checkbox" data-dll="${esc(name)}" ${checked ? "checked" : ""} ${can ? "" : "disabled"}><span></span></span></label>`;
   const has = (n) => on.some((x) => x.toLowerCase() === n);
-  const rows = info.dlls.map((d) => row(d.name, [d.x86 && t("32-bit"), d.x64 && t("64-bit")].filter(Boolean).join(listSeparator()), has(d.name), info.supported || has(d.name)));
+  const rows = info.dlls.map((d) => row(d.name, [d.x86 && t("32-bit"), d.x64 && t("64-bit"), info.shipped && t("comes with the app")].filter(Boolean).join(listSeparator()), has(d.name), info.supported || has(d.name)));
   for (const n of on) if (!info.dlls.some((d) => d.name === n.toLowerCase())) rows.push(row(n, `<span class="aside">${t("Not in the library for this Wine; not used")}</span>`, true, true));
   for (const w of info.wrong) rows.push(`<div class="twrow"><code>${esc(w.file)}</code><span class="twnote"><span class="aside">${w.wine ? t("Built for Wine {0}; not used", esc(w.wine)) : esc(w.reason)}</span></span></div>`);
   return `<div class="meta" style="margin-bottom:10px">${t("Replace the runner's DLLs with patched ones, for this prefix only")}</div>
@@ -1659,13 +1656,13 @@ function patchTab(info, on, ask1) {
 
 // tweakRow is one switch: a checkbox for off/on, else a choice. A switch
 // whose values match no choice (written by hand) shows as such and is left
-// alone until changed.
+// alone until changed; a checkbox is then off, and on when partly on.
 const tweakRow = (state) => (tw) => {
   const cur = state[tw.id];
   const text = `<div class="twtext"><div class="twname">${esc(t(tw.name))}</div>
-    <div class="twnote">${cur === "" ? `<span class="aside">${t("Custom (see cellar.toml)")}</span> · ` : ""}${esc(t(tw.note))}</div></div>`;
+    <div class="twnote">${cur === "" || cur === "part" ? `<span class="aside">${cur ? t("Partly on (see cellar.toml)") : t("Custom (see cellar.toml)")}</span> · ` : ""}${esc(t(tw.note))}</div></div>`;
   if (tw.choices.length === 2 && tw.choices[0].id === "off")
-    return `<label class="twrow">${text}<div class="twctl"><span class="switch"><input type="checkbox" data-tw="${tw.id}" ${cur === "on" ? "checked" : ""}><span></span></span></div></label>`;
+    return `<label class="twrow">${text}<div class="twctl"><span class="switch"><input type="checkbox" data-tw="${tw.id}" ${cur === "on" || cur === "part" ? "checked" : ""}><span></span></span></div></label>`;
   return `<div class="twrow">${text}<div class="twctl"><select data-tw="${tw.id}" aria-label="${esc(t(tw.name))}">${cur === "" ? `<option value="" selected disabled>${t("Custom")}</option>` : ""}${tw.choices.map((c) =>
     `<option value="${c.id}" ${cur === c.id ? "selected" : ""}>${esc(t(c.name))}</option>`).join("")}</select></div></div>`;
 };

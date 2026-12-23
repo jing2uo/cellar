@@ -57,10 +57,16 @@ func PatchLibrary() string { return filepath.Join(store.Home(), "patches") }
 
 func overlaysDir() string { return filepath.Join(store.Home(), "patched") }
 
-func patchDirs() []string {
+// PackagePatches is where a package whose files are in dir (its /app) ships
+// patched DLLs.
+func PackagePatches(dir string) string { return filepath.Join(dir, "share/cellar/patches") }
+
+// PatchDirs are where patched DLLs are taken from: the first that has any
+// for a Wine version gives all of them.
+func PatchDirs() []string {
 	dirs := []string{PatchLibrary()}
 	if store.Packaged() {
-		dirs = append(dirs, filepath.Join(store.PackageDir(), "share/cellar/patches"))
+		dirs = append(dirs, PackagePatches(store.PackageDir()))
 	}
 	return dirs
 }
@@ -121,8 +127,8 @@ func Patches(library string) []PatchSet {
 	return out
 }
 
-// patchesFor is the first of dirs' sets for a Wine version, nil for none.
-func patchesFor(wine string, dirs []string) *PatchSet {
+// PatchesFor is the first of dirs' sets for a Wine version, nil for none.
+func PatchesFor(wine string, dirs []string) *PatchSet {
 	for _, d := range dirs {
 		for _, s := range Patches(d) {
 			if s.Wine == wine {
@@ -340,7 +346,7 @@ func (r *Runner) PatchProblem(names []string) error {
 	if err != nil {
 		return err
 	}
-	set := patchesFor(wine, patchDirs())
+	set := PatchesFor(wine, PatchDirs())
 	if _, missing := set.wanted(names); len(missing) > 0 {
 		if set != nil {
 			for _, w := range set.Wrong {
@@ -364,7 +370,7 @@ func (r *Runner) patched(names []string) (*Runner, error) {
 	if err != nil {
 		return r, nil
 	}
-	set, _ := patchesFor(wine, patchDirs()).wanted(names)
+	set, _ := PatchesFor(wine, PatchDirs()).wanted(names)
 	if len(set.Files) == 0 {
 		return r, nil
 	}
