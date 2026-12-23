@@ -139,6 +139,8 @@ const zh = {
   "Saved; takes effect at the next program launch": "已保存，程序下次启动时生效",
   "Font folder checked": "已检查字体目录",
   " (screen size)": "（屏幕大小）",
+  "Fit the screen ({0})": "适应屏幕（{0}）",
+  "Fit the screen": "适应屏幕",
   "Custom": "自定义",
   "Write the virtual desktop size as WIDTHxHEIGHT, for example 1600x1000": "虚拟桌面大小要写成 宽x高，比如 1600x1000",
   "{0}: processes": "{0}：进程管理",

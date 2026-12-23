@@ -47,7 +47,7 @@ type Config struct {
 	Fonts          Fonts                     `toml:"fonts,omitempty" json:"fonts,omitempty"`
 	Drives         map[string]string         `toml:"drives,omitempty" json:"drives,omitempty"`
 	// VirtualDesktop runs apps inside a Wine desktop window of this size
-	// ("1920x1080"); "" means each program gets its own windows.
+	// ("1920x1080"), or of one that fits the screen ("auto"); "" means each program gets its own windows.
 	VirtualDesktop string `toml:"virtual_desktop,omitempty" json:"virtual_desktop,omitempty"`
 	Addons         Addons `toml:"addons,omitempty" json:"addons,omitempty"`
 	// Dependencies are winetricks verbs (vcrun2022, corefonts, dotnet48...)
@@ -112,7 +112,7 @@ type App struct {
 	Desktop bool     `toml:"desktop,omitempty" json:"desktop,omitempty"`
 	// Icon is a PNG/SVG path, relative to the prefix directory.
 	Icon string `toml:"icon,omitempty" json:"icon,omitempty"`
-	// VirtualDesktop overrides the prefix's: a size, or "off".
+	// VirtualDesktop overrides the prefix's: a size, "auto", or "off".
 	VirtualDesktop string            `toml:"virtual_desktop,omitempty" json:"virtual_desktop,omitempty"`
 	Env            map[string]string `toml:"env,omitempty" json:"env,omitempty"`
 }

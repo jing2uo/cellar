@@ -58,7 +58,7 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      --dialog: show the setup before it in a window
   cellar config <prefix> [key=value ...]   show or change settings, applied at once:
                                      runner locale fonts=core,cjk|all|none corefonts=microsoft|liberation|default
-                                     winver desktop=WxH|off dpi=N|auto gecko=on|off mono=on|off
+                                     winver desktop=WxH|auto|off dpi=N|auto gecko=on|off mono=on|off
                                      patched=ntdll,kernelbase|off (DLLs of cellar patches to run with)
   cellar deps <prefix> [add|rm <verb>...]  winetricks verbs (dlls, fonts); add installs at once
                                      (alias: winetricks)

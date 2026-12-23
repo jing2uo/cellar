@@ -381,6 +381,14 @@ func TestSettingsJSON(t *testing.T) {
 			t.Errorf("cellar.toml lacks %s:\n%s", want, toml)
 		}
 	}
+	// "auto" is kept as it is: the size is worked out at every launch.
+	if _, errOut, code := p.cellar(`{"runner": "`+st.Runner+`", "virtual_desktop": "auto"}`, "config", "--settings-json", "-", "--no-apply"); code != 0 {
+		t.Errorf("auto: %s", errOut)
+	}
+	if toml, _ := os.ReadFile(filepath.Join(p.data, "cellar.toml")); !bytes.Contains(toml, []byte(`virtual_desktop = "auto"`)) {
+		t.Errorf("auto not kept:\n%s", toml)
+	}
+	p.cellar(string(b), "config", "--settings-json", "-", "--no-apply")
 	// Bad input is refused whole.
 	for _, in := range []string{`{"dpi": 144, "colour": "red"}`, `{"font_sets": ["nope"]}`, `{"virtual_desktop": "big"}`, `not json`,
 		// One object only: what follows is not ignored.

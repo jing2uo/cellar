@@ -195,8 +195,8 @@ func setSettings(st config.Settings, sets []string) (config.Settings, error) {
 			st.CoreFonts = v
 		case "desktop":
 			if v != "off" && v != "" {
-				if _, _, ok := display.Parse(v); !ok {
-					return st, fmt.Errorf("desktop %q: WxH (1920x1080), or off", v)
+				if !display.Valid(strings.ToLower(v)) {
+					return st, fmt.Errorf("desktop %q: WxH (1920x1080), auto, or off", v)
 				}
 			}
 			st.VirtualDesktop = v
@@ -258,8 +258,8 @@ func checkSettings(p *store.Prefix, old config.Settings, st *config.Settings) er
 		st.VirtualDesktop = ""
 	}
 	if v := st.VirtualDesktop; v != "" {
-		if _, _, ok := display.Parse(v); !ok {
-			return fmt.Errorf("desktop %q: WxH (1920x1080), or off", v)
+		if !display.Valid(v) {
+			return fmt.Errorf("desktop %q: WxH (1920x1080), auto, or off", v)
 		}
 	}
 	if st.DPI != 0 && st.DPI < 48 {
@@ -285,9 +285,9 @@ func showConfig(p *store.Prefix, st config.Settings) error {
 	show("fonts", or(strings.Join(st.FontSets, ","), "none"), "core cjk all (all includes the other two)")
 	show("winver", or(st.WindowsVersion, "(win10)"), "win11 win10 win81 win7 winxp")
 	show("corefonts", or(st.CoreFonts, "default ("+prefs.Load().Fonts.Core+")"), "microsoft liberation, or default (cellar fonts core)")
-	desk := "WxH or off"
+	desk := "WxH, auto or off"
 	if w, h := display.Screen(); w > 0 {
-		desk += fmt.Sprintf(" (screen %s: Wine lists %s; any other size works too)", display.Format(w, h), strings.Join(display.Sizes(w, h), " "))
+		desk += fmt.Sprintf(" (screen %s: auto is %s; Wine lists %s; any other size works too)", display.Format(w, h), display.AutoSize(w, h), strings.Join(display.Sizes(w, h), " "))
 	}
 	show("desktop", or(st.VirtualDesktop, "off"), desk)
 	dpi := "auto"

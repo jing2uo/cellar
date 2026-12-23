@@ -23,6 +23,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/jing2uo/cellar/internal/config"
+	"github.com/jing2uo/cellar/internal/display"
 	"github.com/jing2uo/cellar/internal/fontreg"
 	"github.com/jing2uo/cellar/internal/regfile"
 	"github.com/jing2uo/cellar/internal/runner"
@@ -128,6 +129,7 @@ func Run(p *store.Prefix, c *config.Config, r *runner.Runner, o Options) (*Meta,
 
 	argv := append([]string{exe}, args...)
 	if vd != "" && vd != "off" {
+		vd = display.Resolve(vd)
 		if err := desktopSize(r, p.Pfx, env, vd); err != nil {
 			fmt.Fprintf(logf, "cellar: virtual desktop size: %v\n", err)
 		}

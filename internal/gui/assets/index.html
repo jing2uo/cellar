@@ -1840,13 +1840,14 @@ const ADDONS_NOTE = () => t("Wine components, on only for programs that need the
 const WINVER = [["win11", "Windows 11"], ["win10", "Windows 10"], ["win81", "Windows 8.1"], ["win7", "Windows 7"], ["winxp", "Windows XP"]];
 const DPIS = () => [[0, t("Automatic (follow system Xft.dpi)")], [96, "100%"], [120, "125%"], [144, "150%"], [168, "175%"], [192, "200%"]];
 
-// sizeField offers the virtual desktop sizes Wine takes on this screen, and
-// any other size typed in (cellar makes Wine take that one too).
+// sizeField offers a size that fits the screen (worked out at every launch,
+// so it follows a change of screen), the virtual desktop sizes Wine takes on
+// this screen, and any other size typed in (cellar makes Wine take that one
+// too).
 function sizeField(cur, ds) {
-  const def = ds.sizes.includes("1920x1080") ? "1920x1080" : ds.screen || ds.sizes[ds.sizes.length - 1];
-  const custom = !!cur && !ds.sizes.includes(cur);
-  const pick = custom ? "custom" : cur || def;
-  return `<select id="vdsize" class="compact">${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t(" (screen size)") : ""}</option>`).join("")}
+  const custom = !!cur && cur !== "auto" && !ds.sizes.includes(cur);
+  const pick = custom ? "custom" : cur || "auto";
+  return `<select id="vdsize" class="compact"><option value="auto" ${pick === "auto" ? "selected" : ""}>${ds.auto ? t("Fit the screen ({0})", ds.auto) : t("Fit the screen")}</option>${ds.sizes.map((v) => `<option value="${v}" ${v === pick ? "selected" : ""}>${v}${v === ds.screen ? t(" (screen size)") : ""}</option>`).join("")}
       <option value="custom" ${custom ? "selected" : ""}>${t("Custom")}</option></select>
     <input id="vdres" placeholder="1600x1000" value="${esc(custom ? cur : "")}" style="width:120px;margin:0" ${custom ? "" : "hidden"}>`;
 }
