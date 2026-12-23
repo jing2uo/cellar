@@ -255,7 +255,7 @@ func TestAddPatches(t *testing.T) {
 	hand := filepath.Join(lib, "11.0", "x86_64-windows")
 	os.WriteFile(filepath.Join(hand, "ntdll.dll"), []byte(read(t, stamped)), 0o644)
 	os.WriteFile(filepath.Join(hand, "user32.dll"), []byte(read(t, dll32)), 0o644)
-	set := patchesFor("11.0", []string{lib})
+	set := PatchesFor("11.0", []string{lib})
 	if !slices.Equal(set.Files, []string{"i386-windows/ntdll.dll"}) || len(set.Wrong) != 2 || set.Wrong[0].Wine != "10.0" || set.Wrong[1].Reason != "belongs in i386-windows" {
 		t.Errorf("%+v", set)
 	}

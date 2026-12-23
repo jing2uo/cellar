@@ -201,11 +201,36 @@ func (tw *Tweak) state(c *Config) string {
 			return ch.ID
 		}
 	}
+	if tw.partlyOn(c) {
+		return TweakPart
+	}
 	return ""
 }
 
-// TweakState is each tweak's choice in a cellar.toml text, by id; "" when
-// its values match no choice (set by hand).
+// partlyOn: an off/on tweak with some of the values of "on" in the file and
+// none that differs. A package's cellar.toml may set only the one its
+// program needs.
+func (tw *Tweak) partlyOn(c *Config) bool {
+	if len(tw.Choices) != 2 || tw.Choices[1].ID != "on" {
+		return false
+	}
+	some := false
+	for _, v := range tw.Choices[1].Set {
+		if _, _, raw, has := lookup(c, v); has {
+			if !sameValue(raw, v.Value, v.Key != "") {
+				return false
+			}
+			some = true
+		}
+	}
+	return some
+}
+
+// TweakPart is the state of an off/on tweak with only some of its values set.
+const TweakPart = "part"
+
+// TweakState is each tweak's choice in a cellar.toml text, by id; TweakPart
+// when it is on in part, "" when its values match no choice (set by hand).
 func TweakState(text string) (map[string]string, error) {
 	c, err := parseText(text)
 	if err != nil {
