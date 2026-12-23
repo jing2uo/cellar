@@ -55,8 +55,9 @@ type Runners struct {
 type UI struct {
 	Language string `toml:"language,omitempty" json:"language"` // "" | en | a locale file's code (locales.Codes)
 	Theme    string `toml:"theme,omitempty" json:"theme"`       // "" | light | dark
-	// Order is the sidebar's prefix order, as dragged; prefixes not in it
-	// follow, by name.
+	// Order is the sidebar's order, as dragged: prefixes by name, FlatPark
+	// apps as "pkg:<app id>", each group sorted by it on its own; those not
+	// in it follow, by name.
 	Order []string `toml:"order,omitempty" json:"order"`
 	// AppOrder is each prefix's apps in their dragged order, by prefix
 	// name; apps not in it follow, in cellar.toml's order.

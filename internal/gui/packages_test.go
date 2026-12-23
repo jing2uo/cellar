@@ -5,6 +5,7 @@ package gui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -73,6 +74,41 @@ func TestPackageRows(t *testing.T) {
 	// Never started: looked at, not managed.
 	if _, err := s.Settings(pkgPrefix + "com.example.New"); err == nil {
 		t.Error("settings of a package never started")
+	}
+}
+
+// Packages follow the dragged order, those not in it after.
+func TestPackageOrder(t *testing.T) {
+	t.Setenv("CELLAR_HOME", t.TempDir())
+	s, _, _ := service(t)
+	gone, fresh := pkgPrefix+"com.example.Gone", pkgPrefix+"com.example.New"
+	for _, c := range []struct{ order, want []string }{
+		{[]string{fresh, player, gone}, []string{fresh, player, gone}},
+		{[]string{gone, fresh, player}, []string{gone, fresh, player}},
+	} {
+		if err := s.SetPrefixOrder(c.order); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := s.Prefixes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range rows {
+			if r.Package != nil {
+				got = append(got, r.Name)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("order %v, want %v", got, c.want)
+		}
+	}
+	// One not in the order comes last.
+	if err := s.SetPrefixOrder([]string{player, gone}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := s.Prefixes(); len(rows) == 0 || rows[len(rows)-1].Name != fresh {
+		t.Errorf("%s is not last", fresh)
 	}
 }
 

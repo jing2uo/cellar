@@ -507,7 +507,7 @@ function pkgMark(p) {
   if (k.running) return `<small class="s-run">${t("Running")}</small>`;
   return `<small class="s-${p.state}">●</small>`;
 }
-const pkgIcon = (p) => p.package.icon ? `<img class="ico" src="${p.package.icon}" alt="">` : "";
+const pkgIcon = (p) => p.package.icon ? `<img class="ico" src="${p.package.icon}" alt="" draggable="false">` : "";
 // A prefix's own icon (prefs [ui] icons): an emoji, or app:<id> for one of
 // its apps' icons. Unset, or the app gone or without an icon: the default.
 const PREFIX_EMOJI = "🍷";
@@ -524,20 +524,20 @@ function prefixIcon(p) {
   const ic = p.icon || "";
   if (ic.startsWith("app:")) {
     const a = p.apps.find((x) => x.id === ic.slice(4));
-    if (a && a.icon) return `<img class="ico" src="${a.icon}" alt="">`;
+    if (a && a.icon) return `<img class="ico" src="${a.icon}" alt="" draggable="false">`;
   }
   return `<span class="emo">${esc(ic && !ic.startsWith("app:") ? ic : PREFIX_EMOJI)}</span>`;
 }
 
 function renderList() {
   const local = prefixes.filter((p) => p.source === "local"), pkgs = prefixes.filter(isPkg);
-  // The prefixes sit in a box of their own, which dragging reorders; the
-  // packages below keep their own order.
+  // The prefixes and the packages each sit in a box of their own, which
+  // dragging reorders.
   $("#list").innerHTML = `<div class="group gh"><span>${t("Prefixes")}</span><button id="new" class="gadd" title="${t("New prefix")}"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button></div>` +
     `<div id="locals">${local.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-n="${esc(p.name)}">
       <span class="withico pname">${prefixIcon(p)}<span>${esc(p.name)}</span></span>${p.running ? `<small class="s-run">${t("Running")}</small>` : `<small class="s-${p.state}">●</small>`}</div>`).join("") || `<div class="empty item">${t("No prefixes yet")}</div>`}</div>` +
-    (pkgs.length ? `<div class="group gh"><span>${t("FlatPark apps")}</span></div>` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
-      <span class="withico pname">${pkgIcon(p)}<span>${esc(p.label)}</span></span>${pkgMark(p)}</div>`).join("") : "");
+    (pkgs.length ? `<div class="group gh"><span>${t("FlatPark apps")}</span></div><div id="pkgs">` + pkgs.map((p) => `<div class="item ${p.name === sel ? "sel" : ""}" data-pkg="${esc(p.name)}" title="${esc(p.package.id)}">
+      <span class="withico pname">${pkgIcon(p)}<span>${esc(p.label)}</span></span>${pkgMark(p)}</div>`).join("") + "</div>" : "");
   $("#sys").innerHTML = `<div class="item ${sel === SETTINGS ? "sel" : ""}" id="settingsitem"><span class="withico"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>${t("Settings")}</span></div>`;
   document.querySelectorAll(".item[data-n]").forEach((el) => {
     el.onclick = () => { if (dragged) return; sel = el.dataset.n; renderList(); renderMain(); };
@@ -545,20 +545,22 @@ function renderList() {
     el.oncontextmenu = (ev) => listMenu(ev, el.dataset.n);
   });
   document.querySelectorAll(".item[data-pkg]").forEach((el) => {
-    el.onclick = () => { sel = el.dataset.pkg; renderList(); renderMain(); };
+    el.onclick = () => { if (dragged) return; sel = el.dataset.pkg; renderList(); renderMain(); };
+    el.onpointerdown = (ev) => dragItem(el, ev);
     el.oncontextmenu = (ev) => listMenu(ev, el.dataset.pkg);
   });
   $("#new").onclick = newPrefix;
   $("#settingsitem").onclick = () => { sel = SETTINGS; renderList(); renderMain(); };
 }
 
-// dragItem reorders the prefix list by dragging an item, with pointer
+// dragItem reorders the prefixes, or the packages, by dragging an item
+// within its box, with pointer
 // events: WebKitGTK under Wails does not reliably deliver HTML5 drag and
 // drop. A move under a few pixels is still a click.
 let dragged = false;
 function dragItem(el, ev) {
   if (ev.button !== 0) return;
-  const list = $("#locals"), x0 = ev.clientX, y0 = ev.clientY;
+  const list = el.parentElement, x0 = ev.clientX, y0 = ev.clientY;
   let slot = null, dx = 0, dy = 0;
   // lift takes the item out of the list to follow the pointer, leaving a
   // slot where it will land.
@@ -573,7 +575,7 @@ function dragItem(el, ev) {
   };
   // place moves the slot, sliding the items it passes into their new places.
   const place = (y) => {
-    const items = [...list.querySelectorAll(".item[data-n]:not(.dragging)")];
+    const items = [...list.querySelectorAll(".item:not(.dragging, .slot)")];
     const after = items.find((x) => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; }) || null;
     if (after === slot.nextElementSibling) return;
     const before = new Map(items.map((x) => [x, x.getBoundingClientRect().top]));
@@ -599,8 +601,9 @@ function dragItem(el, ev) {
     list.querySelectorAll(".shift").forEach((x) => x.classList.remove("shift"));
     // The click that ends the drag must not select the item.
     dragged = true; setTimeout(() => dragged = false);
-    const names = [...list.querySelectorAll(".item[data-n]")].map((x) => x.dataset.n);
-    if (names.join("\0") === prefixes.filter((p) => p.source === "local").map((p) => p.name).join("\0")) return;
+    // One order for both boxes, the prefixes first as in prefixes.
+    const names = [...document.querySelectorAll("#locals .item[data-n], #pkgs .item[data-pkg]")].map((x) => x.dataset.n || x.dataset.pkg);
+    if (names.join("\0") === prefixes.map((p) => p.name).join("\0")) return;
     prefixes.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
     try { await call("SetPrefixOrder", names); } catch (e) { fail(e); }
   };

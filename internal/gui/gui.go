@@ -599,7 +599,10 @@ func (s *Service) Prefixes() ([]PrefixRow, error) {
 		}
 		rows = append(rows, r)
 	}
-	rows = append(rows, s.packageRows()...)
+	// The packages stay after the prefixes, in the dragged order among them.
+	pkgs := s.packageRows()
+	slices.SortStableFunc(pkgs, func(a, b PrefixRow) int { return rank(a.Name) - rank(b.Name) })
+	rows = append(rows, pkgs...)
 	for i := range rows {
 		sortApps(rows[i].Apps, ui.AppOrder[rows[i].Name])
 	}
@@ -620,7 +623,8 @@ func sortApps(apps []AppRow, order []string) {
 	slices.SortStableFunc(apps, func(a, b AppRow) int { return rank(a.ID) - rank(b.ID) })
 }
 
-// SetPrefixOrder keeps the sidebar's order after a drag.
+// SetPrefixOrder keeps the sidebar's order after a drag: the prefixes and
+// the packages (pkgPrefix + app id).
 func (s *Service) SetPrefixOrder(names []string) error {
 	p := prefs.Load()
 	p.UI.Order = names
