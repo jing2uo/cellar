@@ -822,7 +822,7 @@ function prefixMenu(name) {
         toast(t("Renamed to {0}", to)); await load();
       } catch (e) { fail(e); }
     }]];
-  const clean = isPkg(rowOf(name)) ? [] : [[t("Clean up"), () => cleanUp(name)]];
+  const restore = isPkg(rowOf(name)) ? [[t("Restore as installed"), () => restorePkg(name)]] : [];
   const del = isPkg(rowOf(name)) ? [] : [[t("Delete prefix"), async () => {
       if (!await ask(t("Delete prefix {0}? Its programs and data go with it. This cannot be undone.", name))) return;
       try {
@@ -837,7 +837,7 @@ function prefixMenu(name) {
     [t("Wine settings"), tool("winecfg")], [t("Control panel"), tool("control")], [t("Registry editor"), tool("regedit")], [t("File manager"), tool("explorer")],
     [t("Command prompt"), tool("wineconsole")], [t("Task manager"), tool("taskmgr")], [t("Built-in programs"), () => runExe(name)], null,
     [t("End all processes"), async () => { try { await call("Kill", name); } catch (e) { fail(e); } refreshRuns(name, 1500); }],
-    ...clean, ...ren, ...del,
+    [t("Clean up"), () => cleanUp(name)], ...restore, ...ren, ...del,
   ];
 }
 // cleanUp is the prefix's clean-up: each kind with what it holds, picked
@@ -880,6 +880,43 @@ async function cleanUp(name) {
         toast(t("Deleted {0} items, {1} freed", n, bytes(b)));
       } catch (e) { fail(e); }
       if (sel === name) showRuns(name);
+    };
+  });
+}
+
+// restorePkg puts a FlatPark app's settings back as the package has them:
+// what differs is listed first, each with its value now and after
+// (packages.PlanRestore).
+const restoreNames = () => ({
+  locale: t("Locale"), windows_version: t("Windows version"), dpi: t("Scaling (DPI)"), virtual_desktop: t("Virtual desktop"),
+  font_sets: t("Fonts"), "fonts.core": t("English core fonts"), dependencies: t("Dependencies"), patched_dlls: t("DLL patches"),
+  "addons.gecko": "Gecko", "addons.mono": "Mono",
+});
+function restoreRow({ path, now, then }) {
+  let name = restoreNames()[path.join(".")] || path.join(" › ");
+  if (path[0] === "apps") name = [t("App {0}", path[1]), ...path.slice(2)].join(" › ");
+  if (path[0] === "dll_overrides" && /\.exe$/i.test(path[1])) name = t("Blocked program {0}", path[1]);
+  const none = path[0] === "apps" && path.length === 2 ? t("not in the list") : t("not set");
+  const text = `${name}: ${now || none} → ${then || none}`;
+  return `<li title="${esc(text)}"><span class="op op-${then ? "set" : "delete"}">${then ? "set" : "delete"}</span>${esc(text)}</li>`;
+}
+async function restorePkg(name) {
+  let r;
+  try { r = await call("PlanRestore", name); } catch (e) { fail(e); return; }
+  const rows = r.changes.map(restoreRow);
+  if (r.fonts) rows.push(`<li><span class="op op-delete">delete</span>${t("Microsoft YaHei and SimSun from Cellar's font library")}</li>`);
+  if (!rows.length) { toast(t("Nothing to restore: the settings are as installed")); return; }
+  dialog(`<b>${t("Restore {0} as installed", esc(label(name)))}</b>
+    <div class="meta" style="margin:8px 0">${t("These changes will be undone:")}</div>
+    <ul class="changes">${rows.join("")}</ul>
+    ${r.kept.length ? `<div class="warn" style="margin-top:8px">${t("Already installed dependencies cannot be removed and stay: {0}", esc(r.kept.join(listSeparator())))}</div>` : ""}
+    <div class="meta" style="margin-top:8px">${t("The app's own data, and what was changed in Wine's own tools (Wine settings, registry editor), stay as they are.")}</div>
+    <div class="row" style="margin-top:12px"><button id="c">${t("Cancel")}</button><button id="a" class="danger">${t("Restore")}</button></div>`, (d) => {
+    d.querySelector("#c").onclick = () => d.close();
+    d.querySelector("#a").onclick = async () => {
+      d.close();
+      try { await call("RestorePackage", name); } catch (e) { fail(e); await load(); return; }
+      await applyNow(name);
     };
   });
 }

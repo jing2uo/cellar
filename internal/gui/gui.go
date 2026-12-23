@@ -743,8 +743,12 @@ func (s *Service) ClearRuns(name string) error {
 // CleanScan lists what the prefix's clean-up would remove, by kind
 // (cleanup.Scan), for the clean-up dialog to offer.
 func (s *Service) CleanScan(name string) ([]cleanup.Item, error) {
-	if _, ok, _ := s.pkgOf(name); ok {
-		return nil, errPkgClean()
+	if pk, ok, err := s.pkgOf(name); ok {
+		if err != nil {
+			return nil, err
+		}
+		items, err := pk.CleanScan(s.self)
+		return items, pkgErr(err)
 	}
 	p, c, err := open(name)
 	if err != nil {
@@ -757,11 +761,19 @@ func (s *Service) CleanScan(name string) ([]cleanup.Item, error) {
 // Clean removes the kinds picked in the clean-up dialog, and returns what
 // it removed.
 func (s *Service) Clean(name string, kinds []string) ([]cleanup.Item, error) {
-	if _, ok, _ := s.pkgOf(name); ok {
-		return nil, errPkgClean()
+	pk, ok, err := s.pkgOf(name)
+	if err != nil {
+		return nil, err
 	}
 	if s.tasks.running(name) != "" {
 		return nil, errors.New(tr("This prefix still has a running task; wait for it to finish"))
+	}
+	if ok {
+		done, err := pk.Clean(s.self, kinds)
+		if err != nil && strings.Contains(err.Error(), cleanup.ErrBusy.Error()) {
+			return nil, errCleanBusy()
+		}
+		return done, pkgErr(err)
 	}
 	p, c, err := open(name)
 	if err != nil {
@@ -774,9 +786,13 @@ func (s *Service) Clean(name string, kinds []string) ([]cleanup.Item, error) {
 	}
 	done, err := cleanup.Clean(p, r, ks)
 	if errors.Is(err, cleanup.ErrBusy) {
-		return nil, errors.New(tr("Programs are running in the prefix: end them before emptying its temp directories"))
+		return nil, errCleanBusy()
 	}
 	return done, err
+}
+
+func errCleanBusy() error {
+	return errors.New(tr("Programs are running in the prefix: end them before emptying its temp directories"))
 }
 
 // CacheEntries lists winetricks' download cache, each file with the verbs

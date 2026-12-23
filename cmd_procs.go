@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/jing2uo/cellar/internal/appmgr"
+	"github.com/jing2uo/cellar/internal/cleanup"
 	"github.com/jing2uo/cellar/internal/config"
 	"github.com/jing2uo/cellar/internal/reconcile"
 	"github.com/jing2uo/cellar/internal/runner"
@@ -144,6 +145,36 @@ func cmdBlock(args []string) error {
 	for _, b := range blocked {
 		fmt.Println(b)
 	}
+	return nil
+}
+
+// cmdCleanPackage is packages.CleanCommand: it lists what a clean-up of the
+// package's prefix would remove (cleanup.Scan), or removes the kinds given.
+func cmdCleanPackage(args []string) error {
+	kinds, _, err := parse(flag.NewFlagSet("clean", flag.ContinueOnError), args)
+	if err != nil {
+		return err
+	}
+	if !store.External() {
+		return errors.New("this is for a package's prefix, from outside the package")
+	}
+	p, err := store.Open("")
+	if err != nil {
+		return err
+	}
+	if len(kinds) == 0 {
+		emit(cleanup.Scan(p, nil))
+		return nil
+	}
+	ks := make([]cleanup.Kind, len(kinds))
+	for i, k := range kinds {
+		ks[i] = cleanup.Kind(k)
+	}
+	done, err := cleanup.Clean(p, nil, ks)
+	if err != nil {
+		return err
+	}
+	emit(done)
 	return nil
 }
 

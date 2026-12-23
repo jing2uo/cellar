@@ -53,18 +53,22 @@ type Item struct {
 var ErrBusy = errors.New("programs are running in the prefix; end them first")
 
 // Scan lists what each kind would remove; a kind with nothing to remove is
-// listed empty. Without a runner (r nil: none found for the prefix) the
+// listed empty, and one that cannot be told for a package from outside it is
+// left out. Without a runner (r nil: none found for the prefix) the
 // stale builtins cannot be told, and that kind is listed empty.
 func Scan(p *store.Prefix, r *runner.Runner) []Item {
 	busy := runner.ServerUp(p.Pfx)
 	win := filepath.Join(p.Pfx, "drive_c", "windows")
 	var out []Item
 	for _, k := range Kinds {
+		if k == Stale && p.External {
+			continue // from outside a package its Wine is not known
+		}
 		it := Item{Kind: k, Paths: []string{}}
 		switch k {
 		case Stale:
-			if r == nil || p.External {
-				break // from outside a package its Wine is not known
+			if r == nil {
+				break
 			}
 			for _, f := range reconcile.StaleBuiltins(p.Pfx, r) {
 				path := filepath.Join(win, filepath.FromSlash(f))
@@ -106,6 +110,13 @@ func Clean(p *store.Prefix, r *runner.Runner, kinds []Kind) ([]Item, error) {
 		return nil, err
 	}
 	defer release()
+	if p.External {
+		// The app, started now, waits until this is done; one that runs
+		// already shows as busy.
+		if err := runner.Hold(p.Pfx); err != nil {
+			return nil, err
+		}
+	}
 	var done []Item
 	for _, it := range Scan(p, r) {
 		if !slices.Contains(kinds, it.Kind) {

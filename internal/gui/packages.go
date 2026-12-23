@@ -86,9 +86,6 @@ var (
 	errPkgRevert = func() error {
 		return errors.New(tr("A FlatPark app's edits cannot be undone"))
 	}
-	errPkgClean = func() error {
-		return errors.New(tr("A FlatPark app's prefix cannot be cleaned up from Cellar"))
-	}
 )
 
 // packageRows are the packages' rows, after the prefixes. An installed
@@ -306,6 +303,35 @@ func (s *Service) PrefixGetFontPack(name, pack string) (string, error) {
 	return s.tasks.start(name, tr("Download {0}", pk.Name), func(log func(string)) error {
 		return pkgErr(p.GetFontPack(pack, log))
 	}), nil
+}
+
+// PlanRestore is what RestorePackage would change, for the GUI to confirm.
+func (s *Service) PlanRestore(name string) (*packages.Restore, error) {
+	p, ok, err := s.pkgOf(name)
+	if !ok {
+		return nil, fmt.Errorf("not a package: %s", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	r, err := p.PlanRestore()
+	return r, pkgErr(err)
+}
+
+// RestorePackage puts a package's settings back as installed; the page
+// applies after.
+func (s *Service) RestorePackage(name string) error {
+	p, ok, err := s.pkgOf(name)
+	if !ok {
+		return fmt.Errorf("not a package: %s", name)
+	}
+	if err != nil {
+		return err
+	}
+	if s.tasks.running(name) != "" {
+		return errors.New(tr("This prefix still has a running task; wait for it to finish"))
+	}
+	return pkgErr(p.Restore())
 }
 
 // DeletePackageData removes what an uninstalled package left behind.

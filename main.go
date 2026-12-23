@@ -25,6 +25,7 @@ import (
 	"github.com/jing2uo/cellar/internal/fonts"
 	"github.com/jing2uo/cellar/internal/importer"
 	"github.com/jing2uo/cellar/internal/launch"
+	"github.com/jing2uo/cellar/internal/packages"
 	"github.com/jing2uo/cellar/internal/prefs"
 	"github.com/jing2uo/cellar/internal/reconcile"
 	"github.com/jing2uo/cellar/internal/runner"
@@ -143,6 +144,8 @@ func main() {
 	// Not for people: how a wine command reaches a server in another
 	// Flatpak instance (runner.Command).
 	cmds[runner.ProxyCommand] = func(a []string) error { os.Exit(runner.Proxy(a)); return nil }
+	// Nor this: the clean-up of a package's prefix, for Cellar's GUI.
+	cmds[packages.CleanCommand] = cmdCleanPackage
 	// Not for people either: the progress window run through with made-up
 	// events, to look at it (dialog_demo.go).
 	cmds["__dialog-demo"] = cmdDialogDemo
@@ -815,7 +818,7 @@ func realPath(path string) string {
 var outsideCommands = map[string]bool{
 	"list": true, "inspect": true, "plan": true, "apply": true, "config": true, "deps": true, "winetricks": true, "fonts": true,
 	"revert": true, "run": true, "logs": true, "kill": true, "ps": true, "block": true, "app": true, "edit": true,
-	"icon": true, "version": true, "about": true, runner.ProxyCommand: true,
+	"icon": true, "version": true, "about": true, runner.ProxyCommand: true, packages.CleanCommand: true,
 	"runner": true, // list and update only: Cellar updates a package's followed runner
 }
 
