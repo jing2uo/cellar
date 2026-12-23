@@ -24,6 +24,9 @@ sz_url=https://github.com/ip7z/7zip/releases/download/26.06/$sz_tar
 cab_ver=1.12
 cab_tar=cabextract-$cab_ver.tar.gz
 cab_url=https://www.cabextract.org.uk/$cab_tar
+# The same file, for when upstream's site cannot be reached (from GitHub's
+# runners, at times).
+cab_mirror=https://distfiles.macports.org/cabextract/$cab_tar
 cab_sum=8f39ad5f9c076b9c62c67dea4f8649e75dcc16899a2d8122ca32ba68262cb713
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -31,21 +34,28 @@ cache=$root/.cache/tools
 out=$root/internal/tools/bin/$arch
 mkdir -p "$cache" "$out"
 
-# fetch URL FILE SHA256: into the cache once, checked every time.
+# fetch FILE SHA256 URL...: into the cache once, from the first URL that
+# answers, checked every time.
 fetch() {
-	if [ ! -f "$cache/$2" ]; then
-		curl -fsSL --retry 3 -o "$cache/$2.part" "$1"
-		mv "$cache/$2.part" "$cache/$2"
+	file=$1 sum=$2
+	shift 2
+	if [ ! -f "$cache/$file" ]; then
+		for url; do
+			curl -fsSL --connect-timeout 15 --retry 2 -o "$cache/$file.part" "$url" || continue
+			mv "$cache/$file.part" "$cache/$file"
+			break
+		done
+		[ -f "$cache/$file" ] || { echo "tools.sh: cannot download $file" >&2; exit 1; }
 	fi
-	echo "$3  $cache/$2" | sha256sum -c --quiet - || {
-		rm -f "$cache/$2"
-		echo "tools.sh: $2 does not match its sha256" >&2
+	echo "$sum  $cache/$file" | sha256sum -c --quiet - || {
+		rm -f "$cache/$file"
+		echo "tools.sh: $file does not match its sha256" >&2
 		exit 1
 	}
 }
 
-fetch "$sz_url" "$sz_tar" "$sz_sum"
-fetch "$cab_url" "$cab_tar" "$cab_sum"
+fetch "$sz_tar" "$sz_sum" "$sz_url"
+fetch "$cab_tar" "$cab_sum" "$cab_url" "$cab_mirror"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
