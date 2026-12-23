@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,18 +43,68 @@ func LibraryDir() string { return filepath.Join(store.Home(), "fonts") }
 // asks for a couple of hundred.
 var host struct {
 	sync.Mutex
-	at    time.Time
-	files map[string]string // family -> file, the Regular style when there is one
+	at     time.Time
+	files  map[string]string            // family -> file, the Regular style when there is one
+	styles map[string]map[string]string // family -> style (Bold, Italic, Bold Italic) -> file
 }
 
 func hostFonts() map[string]string {
 	host.Lock()
 	defer host.Unlock()
+	return scanHost()
+}
+
+// hostStyle finds the host's bold or italic (config.Face.Style) of a family.
+func hostStyle(family, style string) (string, bool) {
+	host.Lock()
+	defer host.Unlock()
+	scanHost()
+	f, ok := host.styles[family][style]
+	return f, ok
+}
+
+// Styles lists the files of a family's bold and italics, the host's or the
+// library's as the policy goes, sorted. Under library-only a style the
+// library lacks still comes from the host: Wine lists the host's anyway.
+// Other weights (Light, Medium) are left out, a CJK file being 20 MB.
+func Styles(family string) []string {
+	files := map[string]string{} // style -> file
+	for _, style := range []string{"Bold", "Italic", "Bold Italic"} {
+		if f, ok := hostStyle(family, style); ok {
+			files[style] = f
+		}
+	}
+	libFirst := prefs.Load().Fonts.Source == prefs.LibraryOnly
+	for _, f := range config.StyledFaces(family) {
+		p := filepath.Join(LibraryDir(), f.File)
+		if _, err := os.Stat(p); err == nil && (libFirst || files[f.Style] == "") {
+			files[f.Style] = p
+		}
+	}
+	// A variable font is one file for all its styles.
+	regular, _ := File(family)
+	var out []string
+	for _, f := range files {
+		if f != regular && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// styleNames turns fontconfig's style names into config.Face's.
+var styleNames = map[string]string{"Bold": "Bold", "Italic": "Italic", "Oblique": "Italic",
+	"Bold Italic": "Bold Italic", "Bold Oblique": "Bold Italic", "BoldItalic": "Bold Italic"}
+
+// scanHost is hostFonts with the lock held.
+func scanHost() map[string]string {
 	if host.files != nil && time.Since(host.at) < 20*time.Second {
 		return host.files
 	}
 	files := map[string]string{}
 	regular := map[string]bool{}
+	styles := map[string]map[string]string{}
 	out, _ := exec.Command("fc-list", "-f", "%{family}\t%{style}\t%{file}\n").Output()
 	for _, l := range strings.Split(string(out), "\n") {
 		f := strings.SplitN(l, "\t", 3)
@@ -61,7 +112,19 @@ func hostFonts() map[string]string {
 			continue
 		}
 		reg := strings.Contains(","+f[1]+",", ",Regular,")
+		style := ""
+		for _, s := range strings.Split(f[1], ",") {
+			if style = styleNames[s]; style != "" {
+				break
+			}
+		}
 		for _, fam := range strings.Split(f[0], ",") {
+			if old := styles[fam][style]; style != "" && (old == "" || f[2] < old) {
+				if styles[fam] == nil {
+					styles[fam] = map[string]string{}
+				}
+				styles[fam][style] = f[2]
+			}
 			// Regular over other styles; then the first path, to be stable.
 			old, ok := files[fam]
 			if !ok || (reg && !regular[fam]) || (reg == regular[fam] && f[2] < old) {
@@ -69,7 +132,7 @@ func hostFonts() map[string]string {
 			}
 		}
 	}
-	host.files, host.at = files, time.Now()
+	host.files, host.styles, host.at = files, styles, time.Now()
 	return files
 }
 
@@ -105,7 +168,11 @@ func Resolve(ref string) (Face, error) {
 	src := prefs.Load().Fonts.Source
 	if src != prefs.LibraryOnly {
 		for _, fam := range want.Host {
-			if f, err := File(fam); err == nil {
+			if want.Style != "" {
+				if f, ok := hostStyle(fam, want.Style); ok {
+					return Face{Family: fam, Path: f}, nil
+				}
+			} else if f, err := File(fam); err == nil {
 				return Face{Family: fam, Path: f}, nil
 			}
 		}

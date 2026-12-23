@@ -106,8 +106,8 @@ LC_ALL = "C.UTF-8"
 }
 
 func TestPacks(t *testing.T) {
-	// The four regions share one file: the pack is that file once.
-	if f := PackFaces("cjk"); len(f) != 1 || f[0].File != "NotoSansCJK-Regular.ttc" {
+	// The regions share a file per weight: the pack is each file once.
+	if f := PackFaces("cjk"); len(f) != 2 || f[0].File != "NotoSansCJK-Regular.ttc" || f[1].File != "NotoSansCJK-Bold.ttc" || f[1].Style != "Bold" {
 		t.Errorf("cjk %v", f)
 	}
 	if f := PackFaces("scripts"); len(f) < 100 || f[0].Family != "Noto Sans" {

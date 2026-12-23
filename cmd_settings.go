@@ -565,6 +565,9 @@ func cmdFonts(args []string) error {
 			}
 			if p.Missing > 0 && p.Have < p.Files {
 				state += fmt.Sprintf("; get: %d (%.1f MB)", p.Missing, float64(p.MissSize)/1048576)
+				if p.NoStyles {
+					state += ", bold or italics missing"
+				}
 			}
 			fmt.Printf("%-10s %5.1f MB  %-48s %s\n", p.ID, float64(p.Size)/1048576, state, p.Note)
 		}
