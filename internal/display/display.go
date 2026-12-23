@@ -100,6 +100,36 @@ func Sizes(w, h int) []string {
 	return out
 }
 
+// Auto is the virtual desktop size that stands for one that fits the screen,
+// worked out at every launch.
+const Auto = "auto"
+
+// AutoSize is a size for a screen of w x h that leaves room for panels,
+// title bars and gaps: 2.5% of the width and 7.5% of the height, where most
+// of them are, rounded down to tens. A share of the screen, not the
+// desktop's work area: Wayland has no way to ask for that which works on
+// every compositor and in a sandbox. 1280x720 with no screen known (0).
+func AutoSize(w, h int) string {
+	if w <= 0 || h <= 0 {
+		return "1280x720"
+	}
+	return Format(w*975/10000*10, h*925/10000*10)
+}
+
+// Resolve turns Auto into the size for this screen; others stay as they are.
+func Resolve(size string) string {
+	if size != Auto {
+		return size
+	}
+	return AutoSize(Screen())
+}
+
+// Valid tells whether s is a size or Auto.
+func Valid(s string) bool {
+	_, _, ok := Parse(s)
+	return ok || s == Auto
+}
+
 func Format(w, h int) string { return fmt.Sprintf("%dx%d", w, h) }
 
 // Parse reads "WxH".

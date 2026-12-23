@@ -24,6 +24,26 @@ func TestSizes(t *testing.T) {
 	}
 }
 
+func TestAutoSize(t *testing.T) {
+	for _, c := range []struct {
+		w, h int
+		want string
+	}{
+		{2560, 1600, "2490x1480"}, {1920, 1080, "1870x990"}, {3840, 2160, "3740x1990"},
+		{3440, 1440, "3350x1330"}, {1366, 768, "1330x710"}, {1080, 1920, "1050x1770"}, {0, 0, "1280x720"},
+	} {
+		if got := AutoSize(c.w, c.h); got != c.want {
+			t.Errorf("%dx%d: got %s, want %s", c.w, c.h, got, c.want)
+		}
+	}
+	if got := Resolve("1600x1000"); got != "1600x1000" {
+		t.Errorf("a fixed size became %s", got)
+	}
+	if !Valid(Auto) || !Valid("1600x1000") || Valid("big") || Valid("") {
+		t.Error("Valid")
+	}
+}
+
 func TestParse(t *testing.T) {
 	if w, h, ok := Parse(" 2000X1080 "); !ok || w != 2000 || h != 1080 {
 		t.Errorf("got %d %d %v", w, h, ok)

@@ -1689,9 +1689,11 @@ func (s *Service) RemoveApp(name, id string) error {
 }
 
 // DesktopSizes are the virtual desktop sizes to offer: Wine's own for this
-// screen (internal/display); Screen is the screen's, "" with no display.
+// screen (internal/display); Screen is the screen's, and Auto what "auto"
+// comes to on it, both "" with no display.
 type DesktopSizes struct {
 	Screen string   `json:"screen"`
+	Auto   string   `json:"auto"`
 	Sizes  []string `json:"sizes"`
 }
 
@@ -1699,7 +1701,7 @@ func (s *Service) DesktopSizes() DesktopSizes {
 	w, h := display.Screen()
 	ds := DesktopSizes{Sizes: display.Sizes(w, h)}
 	if w > 0 {
-		ds.Screen = display.Format(w, h)
+		ds.Screen, ds.Auto = display.Format(w, h), display.AutoSize(w, h)
 	}
 	return ds
 }
