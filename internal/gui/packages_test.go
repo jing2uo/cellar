@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
+	"github.com/jing2uo/cellar/internal/fonts"
 	"github.com/jing2uo/cellar/internal/packages"
 	"github.com/jing2uo/cellar/internal/packages/packagestest"
 )
@@ -164,6 +166,101 @@ func TestPackageRefused(t *testing.T) {
 	// What an uninstalled package left can go.
 	if err := s.DeletePackageData(pkgPrefix + "com.example.Gone"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPackageClean(t *testing.T) {
+	s, r, _ := service(t)
+	s.self = packagestest.CLI(t)
+	data := filepath.Join(r.Data, packagestest.PlayerID, "data/cellar")
+	// A package's cellar from before the clean-up is no obstacle.
+	os.WriteFile(filepath.Join(r.User, packagestest.PlayerID, "current/active/files/extra/cellar"), []byte("#!/bin/sh\nexit 2\n"), 0o755)
+	tmp := filepath.Join(data, "pfx/drive_c/windows/temp/a.tmp")
+	os.MkdirAll(filepath.Dir(tmp), 0o755)
+	os.WriteFile(tmp, []byte("x"), 0o644)
+	items, err := s.CleanScan(player)
+	if err != nil || len(items) != 2 || items[0].Kind != "temp" || len(items[0].Paths) != 1 || items[0].Busy {
+		t.Fatalf("scan %+v %v", items, err)
+	}
+
+	// The app running holds run.lock: its temp files are not touched.
+	lock, err := os.OpenFile(filepath.Join(data, "run.lock"), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := s.CleanScan(player); err != nil || !items[0].Busy {
+		t.Errorf("scan, running: %+v %v", items, err)
+	}
+	if _, err := s.Clean(player, []string{"temp"}); err == nil || err.Error() != errCleanBusy().Error() {
+		t.Errorf("clean, running: %v", err)
+	}
+	lock.Close()
+	if _, err := os.Stat(tmp); err != nil {
+		t.Fatal("temp file of a running app removed")
+	}
+
+	if done, err := s.Clean(player, []string{"temp"}); err != nil || len(done) != 1 {
+		t.Fatalf("clean %+v %v", done, err)
+	}
+	if _, err := os.Stat(tmp); err == nil {
+		t.Error("temp file left")
+	}
+	if _, err := os.Stat(filepath.Dir(tmp)); err != nil {
+		t.Error("the temp directory itself went")
+	}
+}
+
+func TestPackageRestore(t *testing.T) {
+	s, r, _ := service(t)
+	if p, err := s.PlanRestore(player); err != nil || len(p.Changes) != 0 || p.Fonts {
+		t.Fatalf("as installed: %+v %v", p, err)
+	}
+	st, err := s.Settings(player)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.DPI, st.Locale = 144, "ja_JP"
+	if err := s.SaveSettings(player, st); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveDependencies(player, []string{"vcrun2022"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenameApp(player, "player", "Mine"); err != nil {
+		t.Fatal(err)
+	}
+	font := filepath.Join(t.TempDir(), "msyh.ttc")
+	os.WriteFile(font, []byte("x"), 0o644)
+	pk, _, _ := s.pkgOf(player)
+	if err := pk.ShareFonts(true, []fonts.Extra{{File: "msyh.ttc", Path: font}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.PlanRestore(player)
+	if err != nil || !p.Fonts {
+		t.Fatalf("plan %+v %v", p, err)
+	}
+	var keys []string
+	for _, c := range p.Changes {
+		keys = append(keys, strings.Join(c.Path, "."))
+	}
+	if got := strings.Join(keys, " "); got != "dependencies dpi locale apps.player.name" {
+		t.Errorf("changes %s", got)
+	}
+	if err := s.RestorePackage(player); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := os.ReadFile(filepath.Join(r.User, packagestest.PlayerID, "current/active/files/share/cellar/cellar.toml"))
+	if got, _ := s.ReadConfig(player); got != string(want) {
+		t.Errorf("cellar.toml %q", got)
+	}
+	if p, err := s.PlanRestore(player); err != nil || len(p.Changes) != 0 || p.Fonts {
+		t.Errorf("after: %+v %v", p, err)
+	}
+	if _, err := os.Stat(filepath.Join(r.Data, packagestest.PlayerID, "data/cellar/fonts/msyh.ttc")); err == nil {
+		t.Error("shared font left")
 	}
 }
 

@@ -31,8 +31,11 @@ var ErrNotLaunched = errors.New("the app has not been started yet: start it once
 // Command is the package's cellar with args, pointed at the package from
 // outside it: Cellar's environment, less what would point it elsewhere
 // (Cellar's own CELLAR_HOME above all), plus the three variables.
-func (p *Package) Command(args ...string) *exec.Cmd {
-	cmd := exec.Command(p.CLI, args...)
+func (p *Package) Command(args ...string) *exec.Cmd { return p.command(p.CLI, args...) }
+
+// command is Command for another cellar than the package's.
+func (p *Package) command(cli string, args ...string) *exec.Cmd {
+	cmd := exec.Command(cli, args...)
 	cmd.Env = cliEnv(os.Environ(), p)
 	return cmd
 }
@@ -81,10 +84,14 @@ func cliError(err error, stdout, stderr []byte) error {
 // run runs the cellar with --json and decodes what it prints into out (nil:
 // output not wanted); stdin, if any, is its input.
 func (p *Package) run(out any, stdin []byte, args ...string) error {
+	return p.runWith(p.CLI, out, stdin, args...)
+}
+
+func (p *Package) runWith(cli string, out any, stdin []byte, args ...string) error {
 	if err := p.usable(); err != nil {
 		return err
 	}
-	cmd := p.Command(append(args, "--json")...)
+	cmd := p.command(cli, append(args, "--json")...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if stdin != nil {
@@ -97,7 +104,7 @@ func (p *Package) run(out any, stdin []byte, args ...string) error {
 		return nil
 	}
 	if err := json.Unmarshal(stdout.Bytes(), out); err != nil {
-		return fmt.Errorf("%s %s: %w", p.CLI, args[0], err)
+		return fmt.Errorf("%s %s: %w", cli, args[0], err)
 	}
 	return nil
 }
