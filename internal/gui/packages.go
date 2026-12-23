@@ -236,14 +236,28 @@ type PrefixFonts struct {
 	Core    string         `json:"core"`
 	Sets    []fonts.Status `json:"sets"`
 	Package bool           `json:"package"` // the library is the package's: download from the dialog
-	// Shared: whether a package has Cellar's Microsoft YaHei and SimSun.
+	// Shared: whether the prefix has the Microsoft YaHei and SimSun of
+	// Cellar's library; a package has them copied into its own.
 	Shared *packages.SharedFonts `json:"shared,omitempty"`
 }
 
 func (s *Service) PrefixFonts(name, core string) (PrefixFonts, error) {
 	p, ok, err := s.pkgOf(name)
 	if !ok {
-		return PrefixFonts{Core: prefs.Load().Fonts.Core, Sets: fonts.Statuses(core)}, nil
+		pf := PrefixFonts{Core: prefs.Load().Fonts.Core, Sets: fonts.Statuses(core), Shared: &packages.SharedFonts{Files: []string{}}}
+		if name == "" { // a new prefix
+			return pf, nil
+		}
+		p, c, err := open(name)
+		if err != nil {
+			return pf, err
+		}
+		st, err := p.State()
+		if err != nil {
+			return pf, err
+		}
+		pf.Shared.On = reconcile.UsesWindowsFonts(p, c, st)
+		return pf, nil
 	}
 	if err != nil {
 		return PrefixFonts{}, err

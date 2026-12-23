@@ -209,7 +209,7 @@ func downloadArchive(url string, want map[string]string) error {
 	return nil
 }
 
-// Status is what a font set uses on this machine. For all it is how many
+// Status is what a font set uses on this machine. For scripts it is how many
 // of the scripts have a font (Have of Total), the rest as for the others.
 type Status struct {
 	ID     string `json:"id"`
@@ -247,7 +247,7 @@ func CoreRef(role, choice string) string {
 func Statuses(core string) []Status {
 	var out []Status
 	for _, fs := range config.FontSets {
-		if fs.Includes != nil {
+		if fs.ID == "scripts" {
 			st := Status{ID: fs.ID, Source: "scripts", Pack: "scripts"}
 			for _, f := range config.PackFaces("scripts") {
 				st.Total++

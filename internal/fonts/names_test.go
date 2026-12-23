@@ -37,7 +37,7 @@ func TestExtrasAndWindowsFonts(t *testing.T) {
 	os.WriteFile(filepath.Join(lib, "NotoSansCJK-Regular.ttc"), []byte("pack file"), 0o644)
 	os.WriteFile(filepath.Join(lib, "Yahei.TTC"), fontstest.Collection([]string{"Microsoft YaHei"}), 0o644)
 	os.WriteFile(filepath.Join(lib, "notes.txt"), nil, 0o644)
-	x := Extras()
+	x := WindowsExtras()
 	if len(x) != 1 || x[0].File != "Yahei.TTC" || !slices.Equal(x[0].Families, []string{"Microsoft YaHei"}) {
 		t.Errorf("extras %+v", x)
 	}
@@ -71,7 +71,13 @@ func TestAddExtra(t *testing.T) {
 	if AddExtra(junk) == nil || AddExtra("/etc/hostname") == nil {
 		t.Error("not a font, added")
 	}
-	if x := Extras(); len(x) != 1 {
+	// A readable font, but another one.
+	kai := filepath.Join(t.TempDir(), "simkai.ttf")
+	os.WriteFile(kai, fontstest.Font("KaiTi"), 0o644)
+	if AddExtra(kai) == nil {
+		t.Error("KaiTi added")
+	}
+	if x := WindowsExtras(); len(x) != 1 {
 		t.Errorf("extras %+v", x)
 	}
 }

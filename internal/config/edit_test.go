@@ -269,3 +269,27 @@ func TestSetPatchedDLLs(t *testing.T) {
 		t.Error("a list over several lines was edited")
 	}
 }
+
+// [fonts] windows is left alone when not set, and written either way.
+func TestWindowsFontsSetting(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cellar.toml")
+	os.WriteFile(p, []byte("runner = \"system\"\n"), 0o644)
+	st, err := ReadSettings(p)
+	if err != nil || st.WindowsFonts != nil {
+		t.Fatalf("unset: %v %v", st.WindowsFonts, err)
+	}
+	before, _ := Load(p)
+	for _, on := range []bool{true, false} {
+		st.WindowsFonts = &on
+		if err := WriteSettings(p, st); err != nil {
+			t.Fatal(err)
+		}
+		st, err = ReadSettings(p)
+		if err != nil || st.WindowsFonts == nil || *st.WindowsFonts != on {
+			t.Fatalf("%v: got %v %v", on, st.WindowsFonts, err)
+		}
+		if c, err := Load(p); err != nil || c.Hash() == before.Hash() {
+			t.Errorf("%v: %v, or the hash did not change", on, err)
+		}
+	}
+}

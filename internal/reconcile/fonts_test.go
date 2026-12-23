@@ -242,7 +242,7 @@ func TestCJKSlot(t *testing.T) {
 		t.Errorf("ja_JP: fonts %v", d.fonts)
 	}
 	// A simsun.ttc already in the prefix, not cellar's, is left alone.
-	d, _, _ := wantIn(load("zh_CN"), func(f string) bool { return f == "simsun.ttc" })
+	d, _, _ := wantIn(load("zh_CN"), func(f string) bool { return f == "simsun.ttc" }, false)
 	if d.fonts["NotoSansCJK-Regular.ttc"] != otc || d.fonts["simsun.ttc"] != "" {
 		t.Errorf("occupied: fonts %v", d.fonts)
 	}
@@ -250,7 +250,7 @@ func TestCJKSlot(t *testing.T) {
 	lib := filepath.Join(h, "fonts")
 	os.MkdirAll(lib, 0o755)
 	os.WriteFile(filepath.Join(lib, "simsun.ttc"), fontstest.Collection([]string{"SimSun", "宋体"}, []string{"NSimSun"}), 0o644)
-	d, _, _ = want(load("zh_CN"))
+	d, _, _ = wantIn(load("zh_CN"), nil, true)
 	if d.fonts["NotoSansCJK-Regular.ttc"] != otc || d.fonts["simsun.ttc"] != filepath.Join(lib, "simsun.ttc") {
 		t.Errorf("real SimSun: fonts %v", d.fonts)
 	}
@@ -343,26 +343,54 @@ func TestDrifted(t *testing.T) {
 }
 
 func TestExtraFontsWin(t *testing.T) {
-	// A real Microsoft YaHei in the library goes in and is no longer
-	// substituted; SimSun, not here, still is.
+	// A real Microsoft YaHei in the library goes into a prefix that asks for
+	// it and is no longer substituted; SimSun, not here, still is.
 	h := home(t, "")
 	fakeFcList(t, map[string]string{"Noto Sans CJK SC": otc})
 	lib := filepath.Join(h, "fonts")
 	os.MkdirAll(lib, 0o755)
 	os.WriteFile(filepath.Join(lib, "msyh.ttc"), fontstest.Collection(
 		[]string{"Microsoft YaHei", "微软雅黑"}, []string{"Microsoft YaHei UI"}), 0o644)
+	os.WriteFile(filepath.Join(lib, "mine.ttf"), fontstest.Font("Mine"), 0o644)
+	// Not asked for: Noto stands in. Any other font is never taken.
 	d, _, err := want(loadSets(t, `"cjk"`))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if d.fonts["msyh.ttc"] != "" || d.fonts["mine.ttf"] != "" || d.reg[normKey(substK)]["Microsoft YaHei"] != "sz:Noto Sans CJK SC" {
+		t.Errorf("not asked: fonts %v subst %v", d.fonts, d.reg[normKey(substK)])
+	}
+	c := loadSets(t, `"cjk"`)
+	on, off := true, false
+	c.Fonts.Windows = &on
+	d, _, err = want(c)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sub := d.reg[normKey(substK)]
-	if d.fonts["msyh.ttc"] == "" || sub["Microsoft YaHei"] != "" || sub["Microsoft YaHei UI"] != "" || sub["微软雅黑"] != "" ||
+	if d.fonts["msyh.ttc"] == "" || d.fonts["mine.ttf"] != "" || sub["Microsoft YaHei"] != "" || sub["Microsoft YaHei UI"] != "" || sub["微软雅黑"] != "" ||
 		sub["SimSun"] != "sz:Noto Sans CJK SC" {
 		t.Errorf("fonts %v subst %v", d.fonts, sub)
 	}
-	// A prefix with no font set is left alone.
-	if d, _, _ := want(loadSets(t, ``)); len(d.fonts) != 0 {
-		t.Errorf("no font set: fonts %v", d.fonts)
+	// It is part of cjk: without that set, asking changes nothing.
+	for _, sets := range []string{``, `"core"`, `"scripts"`} {
+		c := loadSets(t, sets)
+		c.Fonts.Windows = &on
+		if d, _, _ := want(c); d.fonts["msyh.ttc"] != "" {
+			t.Errorf("sets %q: fonts %v", sets, d.fonts)
+		}
+	}
+	// A prefix an earlier cellar put it in keeps it until told otherwise;
+	// one with Noto under that file name does not count.
+	p, got := &store.Prefix{}, &store.State{Fonts: map[string]string{"msyh.ttc": filepath.Join(lib, "msyh.ttc")}}
+	c.Fonts.Windows = nil
+	if !UsesWindowsFonts(p, c, got) || UsesWindowsFonts(p, c, &store.State{Fonts: map[string]string{"msyh.ttc": otc}}) ||
+		UsesWindowsFonts(p, c, &store.State{}) || !UsesWindowsFonts(&store.Prefix{Packaged: true}, c, &store.State{}) {
+		t.Error("not chosen: wrong prefixes use the Windows fonts")
+	}
+	c.Fonts.Windows = &off
+	if UsesWindowsFonts(p, c, got) {
+		t.Error("turned off, still used")
 	}
 }
 

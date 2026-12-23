@@ -36,7 +36,7 @@ var version = "dev"
 
 const usage = `cellar - Wine prefixes from cellar.toml
 
-  cellar new <prefix> [--runner R] [--locale zh_CN] [--fonts core,cjk|all|none] [--corefonts microsoft|liberation]
+  cellar new <prefix> [--runner R] [--locale zh_CN] [--fonts core,cjk,scripts|all|none] [--corefonts microsoft|liberation]
                      [--addons gecko,mono] [--no-apply]
                                      (alias: create; fonts default: core, plus cjk for a CJK region;
                                      then applies: wineboot and fonts)
@@ -57,16 +57,17 @@ const usage = `cellar - Wine prefixes from cellar.toml
                                      too) or a Wine tool: winecfg control regedit explorer;
                                      --dialog: show the setup before it in a window
   cellar config <prefix> [key=value ...]   show or change settings, applied at once:
-                                     runner locale fonts=core,cjk|all|none corefonts=microsoft|liberation|default
+                                     runner locale fonts=core,cjk,scripts|all|none corefonts=microsoft|liberation|default
                                      winver desktop=WxH|auto|off dpi=N|auto gecko=on|off mono=on|off
+                                     winfonts=on|off (the font library's Microsoft YaHei and SimSun)
                                      patched=ntdll,kernelbase|off (DLLs of cellar patches to run with)
   cellar deps <prefix> [add|rm <verb>...]  winetricks verbs (dlls, fonts); add installs at once
                                      (alias: winetricks)
   cellar deps common                 the verbs most programs need
   cellar deps search <word>...       find winetricks verbs
   cellar fonts [list] | get <pack> | rm <pack> | policy [host-first|library-only] | core [liberation|microsoft]
-                                     the font library (packs: ` + "PACKS" + `); fonts put into it by hand
-                                     go to every prefix with font sets
+                                     the font library (packs: ` + "PACKS" + `); Microsoft YaHei and
+                                     SimSun put into it by hand go to the prefixes with winfonts=on
   cellar patches [list] | add <archive|dll>... [--wine 11.0] | rm <version>
                                      the library of patched Wine DLLs, per Wine version, for
                                      prefixes' patched=: a wine-patch release archive, or DLLs
@@ -316,7 +317,7 @@ func cmdNew(args []string) error {
 	fs := flag.NewFlagSet("new", flag.ContinueOnError)
 	rn := fs.String("runner", "", "runner (default: system Wine, else newest download)")
 	loc := fs.String("locale", "", "Windows region (zh_CN, ja_JP...; default: the host's)")
-	fonts := fs.String("fonts", "", "font sets: core, cjk, all, comma-separated, or none (default: core, and cjk for a CJK region)")
+	fonts := fs.String("fonts", "", "font sets: core, cjk, scripts, all, comma-separated, or none (default: core, and cjk for a CJK region)")
 	core := fs.String("corefonts", "", "English core fonts: microsoft or liberation (default: cellar's settings)")
 	addons := fs.String("addons", "", "Wine add-ons to use: gecko, mono, comma-separated (default: none)")
 	noApply := fs.Bool("no-apply", false, "only write cellar.toml")

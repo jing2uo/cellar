@@ -8,20 +8,19 @@ import (
 )
 
 // A FontSet makes the fonts Windows programs ask for by name resolve to
-// fonts that are here. Three can be chosen, each touching only its own:
+// fonts that are here. Each touches only its own:
 // core (Arial, Times New Roman, Courier New to the metric-compatible
 // Liberation fonts), cjk (every region's Windows CJK fonts to that region's
 // Noto Sans CJK, all in one collection file, and the CJK UI fallback), and
-// all: core and cjk, plus every script's Noto Sans in the UI fallback (the
-// hidden scripts set).
+// scripts (every other script's Noto Sans in the UI fallback). "all" in a
+// cellar.toml is the three of them.
 type FontSet struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Note     string            `json:"note"`
-	Includes []string          `json:"includes,omitempty"` // sets it brings along
-	Primary  string            `json:"-"`
-	Roles    map[string]Face   `json:"-"`
-	Subst    map[string]string `json:"-"` // Windows family -> role; "a|b": the first there is
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Note    string            `json:"note"`
+	Primary string            `json:"-"`
+	Roles   map[string]Face   `json:"-"`
+	Subst   map[string]string `json:"-"` // Windows family -> role; "a|b": the first there is
 }
 
 // Face is a role's font: the host's copy (any of Host, by family name),
@@ -49,9 +48,9 @@ type Pack struct {
 var Packs = []Pack{
 	{"liberation", "English", "Liberation Sans, Serif and Mono: stand-ins for Arial, Times New Roman and Courier New"},
 	{"mscore", "Microsoft core fonts", "The original Arial, Times New Roman, Courier New, Verdana and more (Microsoft's Core fonts for the Web)"},
-	{"cjk", "CJK", "Noto Sans CJK: Simplified and Traditional Chinese, Japanese and Korean in one file"},
-	{"cjk-serif", "CJK serif", "Noto Serif CJK: for programs that ask for serif fonts such as FangSong or KaiTi"},
-	{"scripts", "All scripts", "Noto Sans for 150 scripts: Thai, Arabic, Indic and more (used by All)"},
+	{"cjk", "Noto Sans CJK", "Chinese, Japanese and Korean"},
+	{"cjk-serif", "Noto Serif CJK", "Serif, for FangSong, KaiTi and the like"},
+	{"scripts", "Noto Sans", "150 scripts such as Thai and Arabic"},
 }
 
 // PackByID returns the pack, or nil.
@@ -160,35 +159,38 @@ var FontSets = []FontSet{
 			"Batang": "serif-KR|KR", "BatangChe": "serif-KR|KR", "Gungsuh": "serif-KR|KR", "GungsuhChe": "serif-KR|KR",
 			"바탕": "serif-KR|KR", "바탕체": "serif-KR|KR",
 		}},
-	{ID: "all", Name: "All", Includes: []string{"core", "cjk"},
-		Note: "English and CJK, plus Noto Sans for 150 scripts"},
+	scripts,
 }
 
-// EffectiveFontSets expands all into the sets it includes; scripts tells
-// whether the scripts' fallback is on (all is chosen).
+// AllSets is the font_sets entry that stands for every set.
+const AllSets = "all"
+
+// KnownFontSet tells whether font_sets may name id.
+func KnownFontSet(id string) bool {
+	return id == AllSets || slices.ContainsFunc(FontSets, func(fs FontSet) bool { return fs.ID == id })
+}
+
+// EffectiveFontSets gives the sets that substitute fonts (core, cjk), all
+// expanded; scripts, which only adds to the fallback, is told apart.
 func EffectiveFontSets(sets []string) (out []string, scripts bool) {
 	for _, id := range sets {
-		fs := FontSetByID(id)
-		if fs == nil {
-			out = appendNew(out, id) // reconcile says it is unknown
-			continue
-		}
-		if fs.Includes != nil {
+		switch id {
+		case AllSets:
 			scripts = true
-			for _, inc := range fs.Includes {
-				out = appendNew(out, inc)
-			}
-			continue
+			out = appendNew(appendNew(out, "core"), "cjk")
+		case "scripts":
+			scripts = true
+		default:
+			out = appendNew(out, id) // reconcile says which are unknown
 		}
-		out = appendNew(out, id)
 	}
 	return out, scripts
 }
 
-// scripts is the hidden set behind the fallback chain: one role per Noto
-// Sans script family, its name.
+// scripts is one role per Noto Sans script family, its name. It has no
+// Primary and substitutes nothing: it only fills the fallback chain.
 var scripts = func() FontSet {
-	fs := FontSet{ID: "scripts", Name: "All scripts", Roles: map[string]Face{}}
+	fs := FontSet{ID: "scripts", Name: "Other scripts", Note: "Noto Sans for 150 scripts, for the characters the others lack", Roles: map[string]Face{}}
 	for _, f := range scriptFaces {
 		fs.Roles[f.dir] = Face{Host: []string{f.family}, Family: f.family, File: f.dir + "-Regular.ttf",
 			URL: scriptsRepo + f.dir + "/hinted/ttf/" + f.dir + "-Regular.ttf", Size: f.size, Pack: "scripts"}
@@ -257,7 +259,7 @@ func MSCoreRoles() []string { return sortedKeys(roleSet(mscore.Roles)) }
 // holds a region each): having any of them means having the file.
 func FileFamilies() map[string][]string {
 	out := map[string][]string{}
-	for _, fs := range append(slices.Clone(FontSets), scripts, mscore) {
+	for _, fs := range append(slices.Clone(FontSets), mscore) {
 		for _, r := range sortedKeys(roleSet(fs.Roles)) {
 			if f := fs.Roles[r]; f.File != "" {
 				out[f.File] = appendNew(out[f.File], f.Family)
@@ -271,7 +273,7 @@ func FileFamilies() map[string][]string {
 func PackFaces(pack string) []Face {
 	var out []Face
 	seen := map[string]bool{}
-	for _, fs := range append(slices.Clone(FontSets), scripts, mscore) {
+	for _, fs := range append(slices.Clone(FontSets), mscore) {
 		for _, r := range sortedKeys(roleSet(fs.Roles)) {
 			f := fs.Roles[r]
 			if f.Pack == pack && !seen[f.File] {
@@ -294,8 +296,6 @@ func roleSet(m map[string]Face) map[string]bool {
 // FontSetByID returns the set, or nil.
 func FontSetByID(id string) *FontSet {
 	switch id {
-	case scripts.ID:
-		return &scripts
 	case mscore.ID:
 		return &mscore
 	}
@@ -363,7 +363,7 @@ var Locales = func() []Locale {
 }()
 
 // DefaultFontSets are what a new prefix starts with: English, and CJK for
-// a Chinese, Japanese or Korean region. "all" is the user's to choose.
+// a Chinese, Japanese or Korean region. The other scripts are the user's to choose.
 func DefaultFontSets(locale string) []string {
 	if IsCJK(locale) {
 		return []string{"core", "cjk"}
@@ -392,7 +392,7 @@ func HostLocale() string {
 
 // LinkFont is the SystemLink entry the fallback chain is configured under.
 // The chain is the CJK region the locale reads and the other regions
-// (cjk), then every script's Noto Sans (all): whichever of these are here.
+// (cjk), then every script's Noto Sans (scripts): whichever of these are here.
 // Wine keeps this entry, and Tahoma's, to itself (Valve's Wine at every
 // start), so reconcile moves the chain onto the fonts programs draw with
 // (placeLinks), and gives Wine's own lists a CJK font they find (cjkSlot).
@@ -409,7 +409,7 @@ func subst(set, spec string) string {
 
 // fallback lists the role references of the fallback chain.
 func fallback(locale string, sets []string) []string {
-	sets, all := EffectiveFontSets(sets)
+	sets, others := EffectiveFontSets(sets)
 	var refs []string
 	if slices.Contains(sets, "cjk") {
 		first := cjkRegion(locale)
@@ -420,7 +420,7 @@ func fallback(locale string, sets []string) []string {
 			}
 		}
 	}
-	if all {
+	if others {
 		for _, f := range scriptFaces {
 			refs = append(refs, RoleRef(scripts.ID, f.dir))
 		}

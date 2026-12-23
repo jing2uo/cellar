@@ -215,6 +215,12 @@ func setSettings(st config.Settings, sets []string) (config.Settings, error) {
 			} else {
 				st.Mono = v == "on"
 			}
+		case "winfonts":
+			if v != "on" && v != "off" {
+				return st, fmt.Errorf("winfonts %q: on or off", v)
+			}
+			on := v == "on"
+			st.WindowsFonts = &on
 		case "patched":
 			names := []string{}
 			if v != "off" && v != "" {
@@ -227,7 +233,7 @@ func setSettings(st config.Settings, sets []string) (config.Settings, error) {
 			}
 			st.PatchedDLLs = &names
 		default:
-			return st, fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono patched)", k)
+			return st, fmt.Errorf("unknown setting %q (runner locale fonts corefonts winver desktop dpi gecko mono winfonts patched)", k)
 		}
 	}
 	return st, nil
@@ -240,12 +246,15 @@ func checkSettings(p *store.Prefix, old config.Settings, st *config.Settings) er
 		if st.Runner != old.Runner {
 			return appmgr.ErrPackageRunner
 		}
+		if st.WindowsFonts != nil && old.WindowsFonts == nil {
+			return errors.New("winfonts: an app uses the fonts in its own library; choose them in the app's settings in Cellar")
+		}
 	} else if v := st.Runner; v != old.Runner && v != "" && v != "system" && !filepath.IsAbs(v) && !slices.Contains(runner.List(), v) {
 		return fmt.Errorf("runner %q is not installed (cellar runner list)", v)
 	}
 	for _, s := range st.FontSets {
-		if config.FontSetByID(s) == nil || s == "scripts" {
-			return fmt.Errorf("font set %q (have core, cjk, all)", s)
+		if !config.KnownFontSet(s) {
+			return fmt.Errorf("font set %q (have core, cjk, scripts, all)", s)
 		}
 	}
 	switch st.CoreFonts {
@@ -282,7 +291,7 @@ func showConfig(p *store.Prefix, st config.Settings) error {
 		}
 	}
 	show("locale", loc, "")
-	show("fonts", or(strings.Join(st.FontSets, ","), "none"), "core cjk all (all includes the other two)")
+	show("fonts", or(strings.Join(st.FontSets, ","), "none"), "core cjk scripts, or all")
 	show("winver", or(st.WindowsVersion, "(win10)"), "win11 win10 win81 win7 winxp")
 	show("corefonts", or(st.CoreFonts, "default ("+prefs.Load().Fonts.Core+")"), "microsoft liberation, or default (cellar fonts core)")
 	desk := "WxH, auto or off"
@@ -304,6 +313,15 @@ func showConfig(p *store.Prefix, st config.Settings) error {
 	addons := "on: Wine's, found unpacked or downloaded when Wine offers"
 	show("gecko", onOff(st.Gecko), addons)
 	show("mono", onOff(st.Mono), addons)
+	if !p.Packaged {
+		on := false
+		if c, err := p.Load(); err == nil {
+			if state, err := p.State(); err == nil {
+				on = reconcile.UsesWindowsFonts(p, c, state)
+			}
+		}
+		show("winfonts", onOff(on), "on: the Microsoft YaHei and SimSun in the font library (cellar fonts), not Noto; needs cjk")
+	}
 	patched := "off"
 	if st.PatchedDLLs != nil {
 		patched = strings.Join(*st.PatchedDLLs, ",")
@@ -529,7 +547,7 @@ func cmdFonts(args []string) error {
 		pr, packs, sets := prefs.Load(), fonts.Packs(), fonts.Statuses(*core)
 		if jsonOut {
 			emit(map[string]any{"source": pr.Fonts.Source, "core": pr.Fonts.Core, "packs": packs, "sets": sets,
-				"library": fonts.LibraryDir(), "windows": fonts.WindowsFonts(), "extras": fonts.Extras()})
+				"library": fonts.LibraryDir(), "windows": fonts.WindowsFonts()})
 			return nil
 		}
 		fmt.Printf("source: %s   (cellar fonts policy host-first|library-only)\n", pr.Fonts.Source)
@@ -563,16 +581,13 @@ func cmdFonts(args []string) error {
 		}
 		fmt.Println()
 		for _, w := range fonts.WindowsFonts() {
-			state := "in the library: " + w.File
+			state := "in the library: " + w.File + " (cellar config <prefix> winfonts=on uses it)"
 			if w.File == "" {
-				state = "not found: Noto Sans CJK stands in (put the font file into the library to use it)"
+				state = "not found: Noto Sans CJK stands in (put the font file into the library)"
 			}
 			fmt.Printf("%-16s %s\n", w.Families[0], state)
 		}
-		for _, x := range fonts.Extras() {
-			fmt.Printf("extra: %s  %s\n", x.File, strings.Join(x.Families, ", "))
-		}
-		fmt.Println("\nlibrary:", fonts.LibraryDir(), "(fonts put here go to every prefix with font sets)")
+		fmt.Println("\nlibrary:", fonts.LibraryDir(), "(files of a failed download can be put here by hand, and Microsoft YaHei and SimSun)")
 		return nil
 	case "get", "rm":
 		if len(pos) != 2 || config.PackByID(pos[1]) == nil {

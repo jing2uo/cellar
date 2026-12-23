@@ -277,30 +277,18 @@ func (s *Service) GetFontPack(id string) (string, error) {
 // FontTask is the library download running now, if any.
 func (s *Service) FontTask() string { return s.tasks.running(fontTask) }
 
-// LibraryFonts is what the font settings show of the library beyond its
-// packs: Microsoft YaHei and SimSun, found or not, and every font dropped
-// in by hand (all of which every prefix with a font set gets).
-type LibraryFonts struct {
-	Windows []fonts.WindowsFont `json:"windows"`
-	Extras  []fonts.Extra       `json:"extras"`
-}
-
-func (s *Service) LibraryFonts() LibraryFonts {
-	lf := LibraryFonts{Windows: fonts.WindowsFonts(), Extras: fonts.Extras()}
-	if lf.Extras == nil {
-		lf.Extras = []fonts.Extra{}
-	}
-	return lf
-}
+// LibraryFonts tells whether the library has Microsoft YaHei and SimSun,
+// which no pack brings.
+func (s *Service) LibraryFonts() []fonts.WindowsFont { return fonts.WindowsFonts() }
 
 func (s *Service) RemoveFontPack(id string) error { return fonts.RemovePack(id) }
 
-// AddFonts asks for font files and copies them into the library; it gives
+// AddFonts asks for files of Microsoft YaHei and SimSun and copies them into the library; it gives
 // how many were added, 0 when cancelled.
 func (s *Service) AddFonts() (int, error) {
 	home, _ := os.UserHomeDir()
 	files, err := s.app.Dialog.OpenFile().
-		SetTitle(tr("Choose fonts to add")).
+		SetTitle(tr("Choose the files of Microsoft YaHei and SimSun")).
 		SetDirectory(home).
 		AddFilter(tr("Fonts (*.ttf, *.ttc, *.otf, *.otc)"), "*.ttf;*.ttc;*.otf;*.otc;*.TTF;*.TTC;*.OTF;*.OTC").
 		PromptForMultipleSelection()

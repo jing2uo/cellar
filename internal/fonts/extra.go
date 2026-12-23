@@ -11,19 +11,20 @@ import (
 	"github.com/jing2uo/cellar/internal/config"
 )
 
-// Extra is a font put into the library by hand (any file the packs do not
-// bring). Every prefix with a font set gets it, and the font sets stop
-// substituting its families: a real Microsoft YaHei dropped in wins over
-// the Noto it otherwise stands for.
+// Extra is a font put into the library by hand: a file of the real
+// Microsoft YaHei or SimSun, which may not be offered for download. Those
+// are the only ones the library takes; a prefix has them in place of the
+// Noto standing in for them when it asks (config.Fonts.Windows).
 type Extra struct {
 	File     string   `json:"file"`
 	Path     string   `json:"path"`
 	Families []string `json:"families"`
 }
 
-// Extras lists the library's extra fonts; one whose names cannot be read
-// is still listed, with none.
-func Extras() []Extra {
+// WindowsExtras are the library's files of the Windows fonts, every weight
+// (msyh.ttc, msyhbd.ttc, simsun.ttc), whatever they are called. Any other
+// font in the folder is not used.
+func WindowsExtras() []Extra {
 	ents, err := os.ReadDir(LibraryDir())
 	if err != nil {
 		return nil
@@ -42,12 +43,15 @@ func Extras() []Extra {
 		}
 		x := Extra{File: name, Path: filepath.Join(LibraryDir(), name)}
 		x.Families, _ = Families(x.Path)
-		out = append(out, x)
+		if isWindows(x.Families) {
+			out = append(out, x)
+		}
 	}
 	return out
 }
 
-// AddExtra copies a font file into the library, over one of its name.
+// AddExtra copies a file of Microsoft YaHei or SimSun into the library,
+// over one of its name.
 func AddExtra(path string) error {
 	name := filepath.Base(path)
 	switch strings.ToLower(filepath.Ext(name)) {
@@ -55,8 +59,12 @@ func AddExtra(path string) error {
 	default:
 		return fmt.Errorf("%s: not a font file (.ttf, .ttc, .otf, .otc)", name)
 	}
-	if _, err := Families(path); err != nil {
+	families, err := Families(path)
+	if err != nil {
 		return fmt.Errorf("%s: not a readable font: %w", name, err)
+	}
+	if !isWindows(families) {
+		return fmt.Errorf("%s: not Microsoft YaHei or SimSun", name)
 	}
 	if err := os.MkdirAll(LibraryDir(), 0o755); err != nil {
 		return err
@@ -123,12 +131,9 @@ func (w WindowsFont) is(families []string) bool {
 	})
 }
 
-// WindowsExtras are the library's files of the Windows fonts, every weight
-// (msyh.ttc, msyhbd.ttc, simsun.ttc).
-func WindowsExtras() []Extra {
-	return slices.DeleteFunc(Extras(), func(x Extra) bool {
-		return !slices.ContainsFunc(windowsFonts, func(w WindowsFont) bool { return w.is(x.Families) })
-	})
+// isWindows tells whether a font with these families is a Windows font.
+func isWindows(families []string) bool {
+	return slices.ContainsFunc(windowsFonts, func(w WindowsFont) bool { return w.is(families) })
 }
 
 // WindowsFonts checks the library for Microsoft YaHei and SimSun. Without
@@ -136,7 +141,7 @@ func WindowsExtras() []Extra {
 // programs but not to ones that check the font itself.
 func WindowsFonts() []WindowsFont {
 	out := append([]WindowsFont(nil), windowsFonts...)
-	extras := Extras()
+	extras := WindowsExtras()
 	for i := range out {
 		for _, x := range extras {
 			if out[i].is(x.Families) {

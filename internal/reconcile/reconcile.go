@@ -173,7 +173,7 @@ func Compute(p *store.Prefix, c *config.Config, force bool) (*Plan, error) {
 		_, ours := st.Fonts[file]
 		_, err := os.Lstat(filepath.Join(fontsDir, file))
 		return !ours && err == nil
-	})
+	}, UsesWindowsFonts(p, c, st))
 	if err != nil {
 		return nil, err
 	}
@@ -383,12 +383,28 @@ func put(m map[string]map[string]value, key, name string, v value) {
 
 var fontTmpl = regexp.MustCompile(`\{(font|family):([^}]+)\}`)
 
-func want(c *config.Config) (*desired, []string, error) { return wantIn(c, nil) }
+func want(c *config.Config) (*desired, []string, error) {
+	return wantIn(c, nil, c.Fonts.Windows != nil && *c.Fonts.Windows)
+}
+
+// UsesWindowsFonts tells whether a prefix takes the library's Microsoft
+// YaHei and SimSun: when its cellar.toml says so ([fonts] windows). One
+// that does not say keeps those an earlier cellar, which gave them to
+// every prefix, put in it. A package's prefix takes what its library has.
+func UsesWindowsFonts(p *store.Prefix, c *config.Config, st *store.State) bool {
+	if p.Packaged {
+		return true
+	}
+	if c.Fonts.Windows != nil {
+		return *c.Fonts.Windows
+	}
+	return slices.ContainsFunc(fonts.WindowsExtras(), func(x fonts.Extra) bool { return st.Fonts[x.File] == x.Path })
+}
 
 // wantIn is want for a prefix whose C:\windows\Fonts holds, by occupied,
 // files cellar did not put there (an installer's, winetricks'), which no
-// cjkSlot takes over.
-func wantIn(c *config.Config, occupied func(file string) bool) (*desired, []string, error) {
+// cjkSlot takes over; windows is UsesWindowsFonts.
+func wantIn(c *config.Config, occupied func(file string) bool, windows bool) (*desired, []string, error) {
 	d := &desired{reg: map[string]map[string]value{}, fonts: map[string]string{}, drives: map[string]string{}}
 	var warns []string
 
@@ -436,11 +452,11 @@ func wantIn(c *config.Config, occupied func(file string) bool) (*desired, []stri
 		return f, nil
 	}
 
-	// Fonts dropped into the library go to every prefix with a font set,
-	// and their families are no longer substituted.
+	// The library's Microsoft YaHei and SimSun, where they are asked for,
+	// are part of cjk: their families are no longer substituted.
 	provided := map[string]bool{}
-	if len(eff) > 0 {
-		for _, x := range fonts.Extras() {
+	if windows && slices.Contains(eff, "cjk") {
+		for _, x := range fonts.WindowsExtras() {
 			d.fonts[x.File] = x.Path
 			for _, fam := range x.Families {
 				provided[strings.ToLower(fam)] = true
@@ -486,7 +502,7 @@ func wantIn(c *config.Config, occupied func(file string) bool) (*desired, []stri
 	for _, id := range eff {
 		fs := config.FontSetByID(id)
 		if fs == nil {
-			warns = append(warns, fmt.Sprintf("unknown font set %q (have core, cjk, all)", id))
+			warns = append(warns, fmt.Sprintf("unknown font set %q (have core, cjk, scripts, all)", id))
 			continue
 		}
 		if _, err := resolve(config.RoleRef(id, fs.Primary)); err == nil {
