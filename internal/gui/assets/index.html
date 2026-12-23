@@ -164,7 +164,7 @@ section.group { background: none; border: none; padding: 0; margin-bottom: 26px;
 .fname b { font-weight: 500; white-space: nowrap; }
 .fnote { flex: 1; min-width: 0; color: var(--mute); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fst { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--mute); font-size: 12px; white-space: nowrap; }
-.fst.ok { color: var(--ok); } .fst .ico { width: 13px; height: 13px; }
+.fst.ok { color: var(--ok); } .fst.warn { color: var(--warn); } .fst .ico { width: 13px; height: 13px; }
 .fact { display: flex; gap: 6px; flex: none; }
 .fact button { padding: 3px 11px; font-size: 13px; min-width: 50px; }
 .ffoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; margin-top: 12px; color: var(--mute); font-size: 12px; }
@@ -1126,7 +1126,7 @@ const onTab = (tab) => sel === SETTINGS && setTab === tab && $("#settab");
 // This is the default; a prefix may choose for itself in its settings.
 const coreChoices = () => [
   ["liberation", "Liberation", t("Open replacements"), "liberation"],
-  ["microsoft", t("Microsoft core fonts"), t("The originals; WPF programs need them"), "mscore"],
+  ["microsoft", t("Microsoft core fonts"), t("The originals"), "mscore"],
 ];
 
 async function renderFonts() {
@@ -1139,6 +1139,9 @@ async function renderFonts() {
   const packState = (p) => {
     if (p.have === p.files) return good(t("Downloaded"), mb(p.size));
     if (p.host === p.files && pr.fonts.source !== "library-only") return good(t("Available on host"));
+    if (!p.missing) return good(t("Available"));
+    // Regular here, bold or italics not: programs then thicken or slant it.
+    if (p.no_styles) return `<span class="fst warn" title="${esc(t("Programs draw bold or italic text from the regular font, which looks rough. Download the missing styles, or install them on the host."))}">⚠ ${p.id === "liberation" ? t("Bold or italic missing") : t("Bold missing")}</span>`;
     if (p.have) return dim(t("Downloaded {0}/{1}", p.have, p.files));
     if (p.host) return dim(p.host === p.files ? t("Available on host") : t("Available on host {0}/{1}", p.host, p.files));
     return dim(mb(p.size), t("Not downloaded"));

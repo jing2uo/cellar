@@ -59,6 +59,7 @@ func loadSets(t *testing.T, sets string) *config.Config {
 }
 
 const substK = `HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`
+const replK = `HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements`
 const linkK = `HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\FontLink\SystemLink`
 
 const otc = "/f/NotoSansCJK-Regular.ttc"
@@ -170,17 +171,37 @@ func TestPackNeeds(t *testing.T) {
 		t.Fatal("no pack", id)
 		return 0, 0
 	}
+	noStyles := func(id string) bool {
+		for _, p := range fonts.Packs() {
+			if p.ID == id {
+				return p.NoStyles
+			}
+		}
+		return false
+	}
 	home(t, "")
 	fakeFcList(t, map[string]string{"Noto Sans CJK SC": otc, "Noto Sans Thai": "/f/NotoSansThai-Regular.ttf"})
-	if m, _ := missing("cjk"); m != 0 {
-		t.Errorf("cjk needs %d with the host's", m)
+	// The host has the regular alone: the bold is left to get, and said so.
+	if m, _ := missing("cjk"); m != 1 || !noStyles("cjk") || noStyles("scripts") || noStyles("liberation") {
+		t.Errorf("cjk needs %d with the host's regular, no styles %v", m, noStyles("cjk"))
 	}
 	if m, n := missing("scripts"); m != n-1 {
 		t.Errorf("scripts needs %d of %d, the host having Thai", m, n)
 	}
-	home(t, "library-only")
-	if m, _ := missing("cjk"); m != 1 {
+	h := home(t, "library-only")
+	if m, _ := missing("cjk"); m != 2 || noStyles("cjk") {
 		t.Errorf("library-only: cjk needs %d", m)
+	}
+	// Bold downloaded: complete, and it goes into the prefix.
+	os.MkdirAll(filepath.Join(h, "fonts"), 0o755)
+	for _, f := range config.PackFaces("cjk") {
+		os.WriteFile(filepath.Join(h, "fonts", f.File), []byte("font"), 0o644)
+	}
+	if m, _ := missing("cjk"); m != 0 || noStyles("cjk") {
+		t.Errorf("downloaded: cjk needs %d", m)
+	}
+	if d, _, _ := want(loadSets(t, `"cjk"`)); d.fonts["NotoSansCJK-Bold.ttc"] != filepath.Join(h, "fonts", "NotoSansCJK-Bold.ttc") {
+		t.Errorf("library bold: %v", d.fonts)
 	}
 }
 
@@ -391,6 +412,68 @@ func TestExtraFontsWin(t *testing.T) {
 	c.Fonts.Windows = &off
 	if UsesWindowsFonts(p, c, got) {
 		t.Error("turned off, still used")
+	}
+}
+
+// The substitutes' bold and italics come along, whatever the font source;
+// other weights and other families do not.
+func TestSubstituteStyles(t *testing.T) {
+	home(t, "")
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "fc-list"), []byte("#!/bin/sh\nprintf '%s\\t%s\\t%s\\n' "+
+		"'Noto Sans CJK SC' Regular "+otc+" 'Noto Sans CJK SC' Bold /f/NotoSansCJK-Bold.ttc "+
+		"'Noto Sans CJK SC,Noto Sans CJK SC Medium' Medium,Regular /f/NotoSansCJK-Medium.ttc "+
+		"'Liberation Sans' Regular /f/LiberationSans-Regular.ttf 'Liberation Sans' 'Bold Italic' /f/LiberationSans-BoldItalic.ttf "+
+		"'DejaVu Sans' Bold /f/DejaVuSans-Bold.ttf\n"), 0o755)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	fonts.Rescan()
+	d, _, err := want(loadSets(t, `"core", "cjk"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.fonts) != 4 || d.fonts["NotoSansCJK-Bold.ttc"] != "/f/NotoSansCJK-Bold.ttc" || d.fonts["LiberationSans-BoldItalic.ttf"] == "" {
+		t.Errorf("fonts %v", d.fonts)
+	}
+}
+
+// DirectWrite (WPF) reads Wine's replacements, not the substitutes: they
+// say the same, and step aside for the real fonts the same way.
+func TestReplacementsFollowSubstitutes(t *testing.T) {
+	h := home(t, "")
+	fakeFcList(t, map[string]string{"Noto Sans CJK SC": otc, "Liberation Sans": "/f/LiberationSans-Regular.ttf"})
+	lib := filepath.Join(h, "fonts")
+	os.MkdirAll(lib, 0o755)
+	os.WriteFile(filepath.Join(lib, "msyh.ttc"), fontstest.Collection(
+		[]string{"Microsoft YaHei", "微软雅黑"}, []string{"Microsoft YaHei UI"}), 0o644)
+	c := loadSets(t, `"core", "cjk"`)
+	repl := func() map[string]value {
+		t.Helper()
+		d, _, err := want(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.reg[normKey(replK)]
+	}
+	r := repl()
+	for n, fam := range map[string]string{"Microsoft YaHei": "Noto Sans CJK SC", "微软雅黑": "Noto Sans CJK SC",
+		"SimSun": "Noto Sans CJK SC", "宋体": "Noto Sans CJK SC", "Arial": "Liberation Sans"} {
+		if r[n] != value("sz:"+fam) {
+			t.Errorf("%s: %q", n, r[n])
+		}
+	}
+	// The real YaHei asked for: only SimSun, not in the library, is replaced.
+	on := true
+	c.Fonts.Windows = &on
+	r = repl()
+	if r["Microsoft YaHei"] != "" || r["Microsoft YaHei UI"] != "" || r["微软雅黑"] != "" || r["SimSun"] != "sz:Noto Sans CJK SC" {
+		t.Errorf("with YaHei: %v", r)
+	}
+	// cellar.toml's own replacement wins, in any case; a charset pair is GDI's alone.
+	c.Registry[`HKCU\Software\Wine\Fonts\Replacements`] = map[string]any{"simsun": "Mine"}
+	c.Registry[`HKLM\Software\Microsoft\Windows NT\CurrentVersion\FontSubstitutes`]["Foo,134"] = "Bar,134"
+	r = repl()
+	if r["simsun"] != "sz:Mine" || r["SimSun"] != "" || r["Foo,134"] != "" {
+		t.Errorf("own: %v", r)
 	}
 }
 

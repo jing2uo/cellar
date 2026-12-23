@@ -29,6 +29,7 @@ type FontSet struct {
 type Face struct {
 	Host   []string
 	Family string
+	Style  string // Bold, Italic, Bold Italic; "" the regular one, which roles stand for
 	File   string
 	URL    string
 	Member string // set when URL is an archive (.tar.gz, .exe cabinet): File's path in it
@@ -65,17 +66,46 @@ func PackByID(id string) *Pack {
 
 const notoCJK = "https://github.com/notofonts/noto-cjk/raw/main/"
 
-// Liberation is released only as a tarball of all its styles; the library
-// takes the Regular of each family from it.
+// Liberation is released only as a tarball of all its styles.
 const (
 	liberationURL = "https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz"
 	liberationDir = "liberation-fonts-ttf-2.1.5/"
 )
 
-func liberationFace(style string, size int64) Face {
-	file := "Liberation" + style + "-Regular.ttf"
-	return Face{Host: []string{"Liberation " + style}, Family: "Liberation " + style, File: file,
+func liberationFace(family, style string, size int64) Face {
+	file := "Liberation" + family + "-" + strings.ReplaceAll(style, " ", "") + ".ttf"
+	if style == "" {
+		file = "Liberation" + family + "-Regular.ttf"
+	}
+	return Face{Host: []string{"Liberation " + family}, Family: "Liberation " + family, Style: style, File: file,
 		URL: liberationURL, Member: liberationDir + file, Size: size, Pack: "liberation"}
+}
+
+// StyledFaces are the packs' bold and italic faces of a family.
+func StyledFaces(family string) []Face {
+	var out []Face
+	for _, fs := range FontSets {
+		for _, r := range sortedKeys(roleSet(fs.Roles)) {
+			if f := fs.Roles[r]; f.Style != "" && f.Family == family {
+				out = append(out, f)
+			}
+		}
+	}
+	return out
+}
+
+// cjkBold is cjkFace's bold.
+func cjkBold(style, region string) Face {
+	f := cjkFace(style, region)
+	f.Style = "Bold"
+	f.File = strings.Replace(f.File, "-Regular", "-Bold", 1)
+	f.URL = strings.Replace(f.URL, "-Regular", "-Bold", 1)
+	if style == "Sans" {
+		f.Size = 20050760
+	} else {
+		f.Size = 27397052
+	}
+	return f
 }
 
 // cjkFace is one region of a Noto CJK collection (Sans or Serif).
@@ -124,9 +154,18 @@ var FontSets = []FontSet{
 	{ID: "core", Name: "English", Primary: "sans",
 		Note: "Arial, Times New Roman and Courier New: the English core fonts chosen in Settings → Fonts",
 		Roles: map[string]Face{
-			"sans":  liberationFace("Sans", 410712),
-			"serif": liberationFace("Serif", 393576),
-			"mono":  liberationFace("Mono", 319508),
+			"sans":              liberationFace("Sans", "", 410712),
+			"sans-bold":         liberationFace("Sans", "Bold", 414456),
+			"sans-italic":       liberationFace("Sans", "Italic", 415816),
+			"sans-bold-italic":  liberationFace("Sans", "Bold Italic", 408996),
+			"serif":             liberationFace("Serif", "", 393576),
+			"serif-bold":        liberationFace("Serif", "Bold", 370096),
+			"serif-italic":      liberationFace("Serif", "Italic", 375632),
+			"serif-bold-italic": liberationFace("Serif", "Bold Italic", 376772),
+			"mono":              liberationFace("Mono", "", 319508),
+			"mono-bold":         liberationFace("Mono", "Bold", 307996),
+			"mono-italic":       liberationFace("Mono", "Italic", 281536),
+			"mono-bold-italic":  liberationFace("Mono", "Bold Italic", 284068),
 		},
 		Subst: map[string]string{"Arial": "sans", "Times New Roman": "serif", "Courier New": "mono"},
 	},
@@ -135,10 +174,10 @@ var FontSets = []FontSet{
 		Roles: func() map[string]Face {
 			m := map[string]Face{}
 			for _, r := range cjkRegions {
-				m[r] = cjkFace("Sans", r)
+				m[r], m[r+"-bold"] = cjkFace("Sans", r), cjkBold("Sans", r)
 			}
 			for _, r := range []string{"SC", "TC", "JP", "KR"} {
-				m["serif-"+r] = cjkFace("Serif", r)
+				m["serif-"+r], m["serif-"+r+"-bold"] = cjkFace("Serif", r), cjkBold("Serif", r)
 			}
 			return m
 		}(),

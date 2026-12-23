@@ -491,11 +491,24 @@ func wantIn(c *config.Config, occupied func(file string) bool, windows bool) (*d
 	}
 	// Microsoft's core fonts, when chosen, come in whole, styles too.
 	var holders []string
+	// addStyles brings a family's bold and italics too. Wine lists the
+	// host's own by a path no program can open as a URI (\??\unix\...,
+	// there being no Z:), and WPF crashes on the first bold text.
+	addStyles := func(fam string) {
+		for _, f := range fonts.Styles(fam) {
+			if n := filepath.Base(f); d.fonts[n] == "" {
+				d.fonts[n] = f
+			}
+		}
+	}
 	if d.core == "mscore" {
 		for _, r := range config.MSCoreRoles() {
 			if f, err := resolve(config.RoleRef("mscore", r)); err == nil {
 				d.fonts[fileName(f)] = f.Path
 				holders = append(holders, f.Family)
+				if filepath.Dir(f.Path) != fonts.LibraryDir() {
+					addStyles(f.Family)
+				}
 			}
 		}
 	}
@@ -574,8 +587,10 @@ func wantIn(c *config.Config, occupied func(file string) bool, windows bool) (*d
 	for _, to := range subst {
 		if t, fam := to.split(); t == "sz" && subst[fam] == "" {
 			holders = append(holders, fam)
+			addStyles(fam)
 		}
 	}
+	replaceFamilies(d.reg, subst)
 	if n := placeLinks(d.reg, holders, wineDefaultLinks(wineLocale(c))); n > 0 {
 		warns = append(warns, linkWarning(n))
 	}
@@ -612,6 +627,30 @@ func wantIn(c *config.Config, occupied func(file string) bool, windows bool) (*d
 		d.drives[letter] = path
 	}
 	return d, warns, nil
+}
+
+// replaceKey maps whole families, for DirectWrite as well as GDI.
+const replaceKey = `HKEY_CURRENT_USER\Software\Wine\Fonts\Replacements`
+
+// replaceFamilies repeats the substitutes as Wine's font replacements.
+// DirectWrite does not read FontSubstitutes: to WPF a substituted font is
+// missing, and with none of the fonts a program names, nor Arial, WPF
+// crashes (TypefaceMap). A replacement makes the family exist, in font
+// lists too; Wine ignores it where the real font is installed. What
+// cellar.toml says of a replacement itself stays.
+func replaceFamilies(reg map[string]map[string]value, subst map[string]value) {
+	own := map[string]bool{}
+	for n := range reg[replaceKey] {
+		own[strings.ToLower(n)] = true
+	}
+	for from, to := range subst {
+		t, fam := to.split()
+		// "Arial CE,238" is a font and charset, which only GDI knows.
+		if t != "sz" || fam == "" || strings.Contains(from, ",") || strings.Contains(fam, ",") || own[strings.ToLower(from)] {
+			continue
+		}
+		put(reg, replaceKey, from, to)
+	}
 }
 
 // hostPath expands ~, $VARS and xdg:NAME (a user-dirs.dirs entry such as

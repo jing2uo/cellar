@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -22,6 +23,8 @@ type PackStatus struct {
 	Host     int   `json:"host"`  // families the host has
 	Missing  int   `json:"missing"`
 	MissSize int64 `json:"missing_size"`
+	// NoStyles: the regular fonts are all here, bold or italics are not.
+	NoStyles bool `json:"no_styles,omitempty"`
 }
 
 // needed lists a pack's faces the library still has to get under the
@@ -33,7 +36,7 @@ func needed(id string) []config.Face {
 		if _, err := os.Stat(filepath.Join(LibraryDir(), f.File)); err == nil {
 			continue
 		}
-		if useHost && onHost(f.File) {
+		if useHost && onHost(f) {
 			continue
 		}
 		out = append(out, f)
@@ -41,11 +44,16 @@ func needed(id string) []config.Face {
 	return out
 }
 
-// onHost reports whether the host has a pack file's font: any family in it.
-func onHost(file string) bool {
+// onHost reports whether the host has a pack file's font: any family in
+// it, in the file's style.
+func onHost(face config.Face) bool {
 	hf := hostFonts()
-	for _, fam := range config.FileFamilies()[file] {
-		if _, ok := hf[fam]; ok {
+	for _, fam := range config.FileFamilies()[face.File] {
+		if face.Style != "" {
+			if _, ok := hostStyle(fam, face.Style); ok {
+				return true
+			}
+		} else if _, ok := hf[fam]; ok {
 			return true
 		}
 	}
@@ -62,11 +70,13 @@ func Packs() []PackStatus {
 			if _, err := os.Stat(filepath.Join(LibraryDir(), f.File)); err == nil {
 				st.Have++
 			}
-			if onHost(f.File) {
+			if onHost(f) {
 				st.Host++
 			}
 		}
-		for _, f := range needed(p.ID) {
+		need := needed(p.ID)
+		st.NoStyles = len(need) > 0 && !slices.ContainsFunc(need, func(f config.Face) bool { return f.Style == "" })
+		for _, f := range need {
 			st.Missing++
 			st.MissSize += f.Size
 		}
