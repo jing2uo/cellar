@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -237,6 +238,7 @@ func checkSums(sums, name string, got digests) error {
 // single top-level directory name.
 func untar(ctx context.Context, tr *tar.Reader, dir string) (string, error) {
 	top := ""
+	var root *os.Root
 	for {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -249,30 +251,57 @@ func untar(ctx context.Context, tr *tar.Reader, dir string) (string, error) {
 			return "", err
 		}
 		clean := filepath.Clean(h.Name)
-		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+		if !filepath.IsLocal(clean) {
 			return "", fmt.Errorf("unsafe path in archive: %s", h.Name)
 		}
 		if clean == "." {
 			continue
 		}
-		first := strings.SplitN(clean, "/", 2)[0]
+		first, dst, _ := strings.Cut(clean, "/")
+		if dst == "" && h.Typeflag != tar.TypeDir {
+			return "", errors.New("archive top-level entry is not a directory")
+		}
 		if top == "" {
 			top = first
+			// Only top is moved into runners/. Keep links within that tree,
+			// including while extracting into the private staging directory.
+			tree := filepath.Join(dir, top)
+			if err := os.MkdirAll(tree, 0o755); err != nil {
+				return "", err
+			}
+			root, err = os.OpenRoot(tree)
+			if err != nil {
+				return "", err
+			}
+			defer root.Close()
 		} else if first != top {
 			return "", errors.New("archive has more than one top-level directory")
 		}
-		dst := filepath.Join(dir, clean)
+		if dst == "" {
+			continue
+		}
+		if h.Typeflag == tar.TypeReg || h.Typeflag == tar.TypeSymlink {
+			if err := root.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return "", err
+			}
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			err = os.MkdirAll(dst, 0o755)
+			err = root.MkdirAll(dst, 0o755)
 		case tar.TypeReg:
-			err = writeFile(dst, tr, os.FileMode(h.Mode)&0o777)
-		case tar.TypeSymlink:
-			if err = os.MkdirAll(filepath.Dir(dst), 0o755); err == nil {
-				err = os.Symlink(h.Linkname, dst)
+			var f *os.File
+			f, err = root.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(h.Mode)&0o777)
+			if err == nil {
+				err = copyFile(f, tr)
 			}
+		case tar.TypeSymlink:
+			err = root.Symlink(h.Linkname, dst)
 		case tar.TypeLink:
-			err = os.Link(filepath.Join(dir, filepath.Clean(h.Linkname)), dst)
+			target, ok := strings.CutPrefix(filepath.Clean(h.Linkname), top+"/")
+			if !ok {
+				return "", fmt.Errorf("unsafe hard link in archive: %s", h.Linkname)
+			}
+			err = root.Link(target, dst)
 		}
 		if err != nil {
 			return "", err
@@ -281,7 +310,63 @@ func untar(ctx context.Context, tr *tar.Reader, dir string) (string, error) {
 	if top == "" {
 		return "", errors.New("empty archive")
 	}
+	// Root confines extraction operations, but Symlink stores its target as
+	// given. Walk the private tree without following links to check each
+	// symlink at its actual location, including hard-linked aliases. Use
+	// filepath.WalkDir for Linux filenames that are not UTF-8.
+	err := filepath.WalkDir(root.Name(), func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.Type()&os.ModeSymlink == 0 {
+			return nil
+		}
+		rel, err := filepath.Rel(root.Name(), name)
+		if err != nil {
+			return err
+		}
+		return checkArchiveSymlink(root, rel)
+	})
+	if err != nil {
+		return "", err
+	}
 	return top, nil
+}
+
+func checkArchiveSymlink(root *os.Root, name string) error {
+	target, err := root.Readlink(name)
+	if err != nil {
+		return err
+	}
+	if filepath.IsAbs(target) {
+		return fmt.Errorf("unsafe symlink in archive: %s -> %s", name, target)
+	}
+	depth := strings.Count(name, "/")
+	descended := false
+	for part := range strings.SplitSeq(target, "/") {
+		switch part {
+		case "", ".":
+		case "..":
+			if descended {
+				// A preceding component may itself be a link. Resolve the
+				// raw path under Root instead of cleaning away the "..".
+				if _, err := root.Stat(filepath.Dir(name) + "/" + target); err != nil {
+					return fmt.Errorf("cannot safely resolve archive symlink %s -> %s: %w", name, target, err)
+				}
+				return nil
+			}
+			if depth == 0 {
+				return fmt.Errorf("unsafe symlink in archive: %s -> %s", name, target)
+			}
+			depth--
+		default:
+			descended = true
+		}
+	}
+	return nil
 }
 
 func writeFile(dst string, r io.Reader, mode os.FileMode) error {
@@ -292,6 +377,10 @@ func writeFile(dst string, r io.Reader, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
+	return copyFile(f, r)
+}
+
+func copyFile(f *os.File, r io.Reader) error {
 	if _, err := io.Copy(f, r); err != nil {
 		f.Close()
 		return err
