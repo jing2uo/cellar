@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Förbereder {0}",
+  "This can take a few minutes. The app opens when it is done.": "Det här kan ta några minuter. Appen öppnas när det är klart.",
+  "Setting up did not finish, and the app was not started.": "Förberedelserna slutfördes inte och appen startades inte.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Förbereder start. Det kan ta några minuter. Appen öppnas när det är klart.",
+  "Waiting for another Cellar operation to finish": "Väntar på att en annan åtgärd i Cellar ska bli klar",
+  "Cancel": "Avbryt",
+  "Canceling…": "Avbryter…",
+  "Close": "Stäng",
+  "For the whole output, run this in a terminal:": "Kör följande i en terminal för att se all utdata:",
+  "Download Wine": "Hämta Wine",
+  "Prepare the Wine environment": "Förbered Wine-miljön",
+  "Configure the environment": "Konfigurera miljön",
+  "Install dependencies": "Installera beroenden",
+  "Install the app": "Installera appen",
+  "failed: {0} (retried on the next launch)": "misslyckades: {0} (nytt försök vid nästa start)",
+  "dependencies failed; retried on the next launch": "Installationen av beroenden misslyckades. Ett nytt försök görs vid nästa start",
+  "Wine is not installed": "Wine är inte installerat",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Den här appen körs med Wine från Flathub. Installera Wine och starta sedan appen igen:",
+  "Cellar is working on this app": "En åtgärd för den här appen pågår i Cellar",
+  "It opens once Cellar is done.": "Appen öppnas när åtgärden är klar."
+}
