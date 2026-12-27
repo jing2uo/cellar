@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Menyiapkan {0}",
+  "This can take a few minutes. The app opens when it is done.": "Ini bisa memakan beberapa menit. Aplikasi terbuka setelah selesai.",
+  "Setting up did not finish, and the app was not started.": "Penyiapan tidak selesai, dan aplikasi tidak dijalankan.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Bersiap menjalankan; ini bisa memakan beberapa menit. Aplikasi terbuka setelah selesai.",
+  "Waiting for another Cellar operation to finish": "Menunggu operasi Cellar lain selesai",
+  "Cancel": "Batal",
+  "Canceling…": "Membatalkan…",
+  "Close": "Tutup",
+  "For the whole output, run this in a terminal:": "Untuk seluruh keluaran, jalankan ini di terminal:",
+  "Download Wine": "Unduh Wine",
+  "Prepare the Wine environment": "Siapkan lingkungan Wine",
+  "Configure the environment": "Konfigurasikan lingkungan",
+  "Install dependencies": "Pasang dependensi",
+  "Install the app": "Pasang aplikasi",
+  "failed: {0} (retried on the next launch)": "gagal: {0} (dicoba lagi saat peluncuran berikutnya)",
+  "dependencies failed; retried on the next launch": "dependensi gagal; dicoba lagi saat peluncuran berikutnya",
+  "Wine is not installed": "Wine belum terpasang",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Aplikasi ini berjalan dengan Wine dari Flathub. Pasang dulu, lalu jalankan aplikasi lagi:",
+  "Cellar is working on this app": "Cellar sedang mengerjakan aplikasi ini",
+  "It opens once Cellar is done.": "Aplikasi terbuka setelah Cellar selesai."
+}

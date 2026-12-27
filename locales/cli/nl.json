@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "{0} voorbereiden",
+  "This can take a few minutes. The app opens when it is done.": "Dit kan een paar minuten duren. De app opent wanneer het klaar is.",
+  "Setting up did not finish, and the app was not started.": "De voorbereiding is niet voltooid en de app is niet gestart.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Klaarzetten om te draaien; dit kan een paar minuten duren. De app opent wanneer het klaar is.",
+  "Waiting for another Cellar operation to finish": "Wachten tot een andere Cellar-bewerking klaar is",
+  "Cancel": "Annuleren",
+  "Canceling…": "Annuleren…",
+  "Close": "Sluiten",
+  "For the whole output, run this in a terminal:": "Voor de volledige uitvoer voer je dit uit in een terminal:",
+  "Download Wine": "Wine downloaden",
+  "Prepare the Wine environment": "De Wine-omgeving voorbereiden",
+  "Configure the environment": "De omgeving configureren",
+  "Install dependencies": "Afhankelijkheden installeren",
+  "Install the app": "De app installeren",
+  "failed: {0} (retried on the next launch)": "mislukt: {0} (opnieuw geprobeerd bij de volgende start)",
+  "dependencies failed; retried on the next launch": "afhankelijkheden mislukt; opnieuw geprobeerd bij de volgende start",
+  "Wine is not installed": "Wine is niet geïnstalleerd",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Deze app draait met Wine van Flathub. Installeer het en start de app dan opnieuw:",
+  "Cellar is working on this app": "Cellar werkt aan deze app",
+  "It opens once Cellar is done.": "Hij opent zodra Cellar klaar is."
+}
