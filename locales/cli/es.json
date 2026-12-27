@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Preparando {0}",
+  "This can take a few minutes. The app opens when it is done.": "Esto puede tardar unos minutos. La app se abre cuando termina.",
+  "Setting up did not finish, and the app was not started.": "La preparación no terminó y la app no se inició.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Preparando la ejecución; esto puede tardar unos minutos. La app se abre cuando termina.",
+  "Waiting for another Cellar operation to finish": "Esperando a que termine otra operación de Cellar",
+  "Cancel": "Cancelar",
+  "Canceling…": "Cancelando…",
+  "Close": "Cerrar",
+  "For the whole output, run this in a terminal:": "Para ver toda la salida, ejecuta esto en una terminal:",
+  "Download Wine": "Descargar Wine",
+  "Prepare the Wine environment": "Preparar el entorno de Wine",
+  "Configure the environment": "Configurar el entorno",
+  "Install dependencies": "Instalar dependencias",
+  "Install the app": "Instalar la app",
+  "failed: {0} (retried on the next launch)": "falló: {0} (se reintenta en el próximo inicio)",
+  "dependencies failed; retried on the next launch": "fallaron las dependencias; se reintenta en el próximo inicio",
+  "Wine is not installed": "Wine no está instalado",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Esta app se ejecuta con Wine de Flathub. Instálalo y vuelve a iniciar la app:",
+  "Cellar is working on this app": "Cellar está trabajando en esta app",
+  "It opens once Cellar is done.": "Se abre cuando Cellar termine."
+}
