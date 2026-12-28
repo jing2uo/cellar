@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Příprava aplikace {0}",
+  "This can take a few minutes. The app opens when it is done.": "Může to trvat několik minut. Po dokončení se aplikace otevře.",
+  "Setting up did not finish, and the app was not started.": "Příprava nebyla dokončena a aplikace se nespustila.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Probíhá příprava ke spuštění, která může trvat několik minut. Po dokončení se aplikace otevře.",
+  "Waiting for another Cellar operation to finish": "Čeká se na dokončení jiné operace Cellaru",
+  "Cancel": "Zrušit",
+  "Canceling…": "Probíhá rušení…",
+  "Close": "Zavřít",
+  "For the whole output, run this in a terminal:": "Chcete-li zobrazit úplný výstup, spusťte v terminálu:",
+  "Download Wine": "Stáhnout Wine",
+  "Prepare the Wine environment": "Připravit prostředí Wine",
+  "Configure the environment": "Nastavit prostředí",
+  "Install dependencies": "Nainstalovat závislosti",
+  "Install the app": "Nainstalovat aplikaci",
+  "failed: {0} (retried on the next launch)": "selhalo: {0} (další pokus při příštím spuštění)",
+  "dependencies failed; retried on the next launch": "Instalace závislostí selhala. Zopakuje se při příštím spuštění",
+  "Wine is not installed": "Wine není nainstalováno",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Tato aplikace vyžaduje Wine z Flathubu. Nainstalujte ho a poté aplikaci znovu spusťte:",
+  "Cellar is working on this app": "Cellar pracuje s touto aplikací",
+  "It opens once Cellar is done.": "Aplikace se otevře, až Cellar tuto operaci dokončí."
+}

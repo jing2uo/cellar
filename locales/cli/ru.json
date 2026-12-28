@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Подготовка {0}",
+  "This can take a few minutes. The app opens when it is done.": "Это может занять несколько минут. По завершении приложение откроется.",
+  "Setting up did not finish, and the app was not started.": "Подготовка не завершилась, и приложение не было запущено.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Подготовка к запуску может занять несколько минут. По завершении приложение откроется.",
+  "Waiting for another Cellar operation to finish": "Ожидание завершения другой операции Cellar",
+  "Cancel": "Отмена",
+  "Canceling…": "Выполняется отмена…",
+  "Close": "Закрыть",
+  "For the whole output, run this in a terminal:": "Чтобы увидеть полный вывод, выполните в терминале:",
+  "Download Wine": "Скачать Wine",
+  "Prepare the Wine environment": "Подготовить среду Wine",
+  "Configure the environment": "Настроить среду",
+  "Install dependencies": "Установить зависимости",
+  "Install the app": "Установить приложение",
+  "failed: {0} (retried on the next launch)": "ошибка: {0} (повторная попытка при следующем запуске)",
+  "dependencies failed; retried on the next launch": "Не удалось установить зависимости. Повторная попытка при следующем запуске",
+  "Wine is not installed": "Wine не установлен",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Для этого приложения нужен Wine из Flathub. Установите его, затем запустите приложение снова:",
+  "Cellar is working on this app": "Cellar выполняет операцию с этим приложением",
+  "It opens once Cellar is done.": "Приложение откроется, когда Cellar завершит операцию."
+}

@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "{0} を準備中",
+  "This can take a few minutes. The app opens when it is done.": "数分かかることがあります。完了するとアプリが開きます。",
+  "Setting up did not finish, and the app was not started.": "セットアップが完了しなかったため、アプリを起動できませんでした。",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "初回起動の準備をしています。数分かかることがあります。完了するとアプリが開きます。",
+  "Waiting for another Cellar operation to finish": "Cellar で実行中の別の処理が完了するまで待機中",
+  "Cancel": "キャンセル",
+  "Canceling…": "キャンセル中…",
+  "Close": "閉じる",
+  "For the whole output, run this in a terminal:": "出力全体を確認するには、端末で次のコマンドを実行してください：",
+  "Download Wine": "Wine をダウンロード",
+  "Prepare the Wine environment": "Wine 環境を準備",
+  "Configure the environment": "環境を設定",
+  "Install dependencies": "依存関係をインストール",
+  "Install the app": "アプリをインストール",
+  "failed: {0} (retried on the next launch)": "失敗：{0}（次回起動時に再試行します）",
+  "dependencies failed; retried on the next launch": "依存関係のインストールに失敗しました。次回起動時に再試行します",
+  "Wine is not installed": "Wine がインストールされていません",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "このアプリは Flathub の Wine を使います。インストールしてからアプリを再度起動してください：",
+  "Cellar is working on this app": "Cellar がこのアプリを処理しています",
+  "It opens once Cellar is done.": "処理が完了するとアプリが開きます。"
+}

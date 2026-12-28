@@ -1,0 +1,22 @@
+{
+  "Preparing {0}": "Підготовка {0}",
+  "This can take a few minutes. The app opens when it is done.": "Це може тривати кілька хвилин. Після завершення застосунок відкриється.",
+  "Setting up did not finish, and the app was not started.": "Підготовка не завершилася, тож застосунок не запустився.",
+  "Getting ready to run; this can take a few minutes. The app opens when it is done.": "Підготовка до запуску може тривати кілька хвилин. Після завершення застосунок відкриється.",
+  "Waiting for another Cellar operation to finish": "Очікування завершення іншої операції Cellar",
+  "Cancel": "Скасувати",
+  "Canceling…": "Скасування…",
+  "Close": "Закрити",
+  "For the whole output, run this in a terminal:": "Щоб переглянути повний вивід, виконайте в терміналі:",
+  "Download Wine": "Завантажити Wine",
+  "Prepare the Wine environment": "Підготувати середовище Wine",
+  "Configure the environment": "Налаштувати середовище",
+  "Install dependencies": "Установити залежності",
+  "Install the app": "Установити застосунок",
+  "failed: {0} (retried on the next launch)": "помилка: {0} (повторна спроба під час наступного запуску)",
+  "dependencies failed; retried on the next launch": "Не вдалося встановити залежності. Повторна спроба після наступного запуску",
+  "Wine is not installed": "Wine не встановлено",
+  "This app runs with Wine from Flathub. Install it, then start the app again:": "Цей застосунок потребує Wine із Flathub. Установіть його й запустіть застосунок знову:",
+  "Cellar is working on this app": "Cellar виконує операцію з цим застосунком",
+  "It opens once Cellar is done.": "Застосунок відкриється, коли Cellar завершить операцію."
+}
