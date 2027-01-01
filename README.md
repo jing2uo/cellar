@@ -77,10 +77,11 @@ flatpak install flathub org.winehq.Wine//stable-26.08   # optional
 
 ### Packages and binaries
 
-[Releases](https://github.com/jing2uo/cellar/releases/latest) carry x86_64
+[Releases](https://github.com/jing2uo/cellar/releases/latest) carry x86_64 and aarch64
 `.deb`, `.rpm` and Arch `.pkg.tar.zst` packages, which bring in their
-dependencies when installed with the package manager, and two bare binaries:
-`cellar-x86_64` (GUI and CLI) and `cellar-cli-x86_64` (static, CLI only).
+dependencies when installed with the package manager, and bare binaries:
+`cellar-x86_64` / `cellar-aarch64` (GUI and CLI) and
+`cellar-cli-x86_64` / `cellar-cli-aarch64` (static, CLI only).
 Builds of every commit are in the
 [CI runs](https://github.com/jing2uo/cellar/actions/workflows/build.yml).
 

@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: cellar-linux-x86_64
+          pattern: cellar-linux-*
           path: dist
       - name: Publish
         env:
@@ -66,9 +66,13 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           cd dist
-          mv cellar cellar-x86_64
-          mv cellar-cli cellar-cli-x86_64
-          files="cellar-x86_64 cellar-cli-x86_64 $(ls *.deb *.rpm *.pkg.tar.zst)"
+          for arch in x86_64 aarch64; do
+            dir=cellar-linux-$arch
+            mv "$dir/cellar" "cellar-$arch"
+            mv "$dir/cellar-cli" "cellar-cli-$arch"
+            mv "$dir"/*.deb "$dir"/*.rpm "$dir"/*.pkg.tar.zst .
+          done
+          files="cellar-x86_64 cellar-cli-x86_64 cellar-aarch64 cellar-cli-aarch64 $(ls *.deb *.rpm *.pkg.tar.zst)"
           sha256sum $files > SHA256SUMS
           # Creates the tag on this commit when the run was a manual one.
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \

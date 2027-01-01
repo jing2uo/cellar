@@ -1,12 +1,12 @@
 # .deb, .rpm and Arch packages of the GUI binary (which carries the full
-# CLI), built by build.yml: VERSION=... nfpm package -f packaging/nfpm.yaml
+# CLI), built by build.yml: VERSION=... GOARCH=$(go env GOARCH) nfpm package -f packaging/nfpm.yaml
 # -p deb|rpm|archlinux -t dist/. Paths are relative to the repo root.
 #
 # The binary is built on debian:sid but links glibc 2.38 symbols at most;
 # with these dependencies every GTK / WebKitGTK symbol it uses resolves on
 # Debian 13, Ubuntu 24.04, Fedora 43 and Arch (checked with ldd -r).
 name: cellar
-arch: amd64
+arch: ${GOARCH}
 platform: linux
 version: ${VERSION}
 version_schema: semver
