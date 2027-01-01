@@ -119,11 +119,7 @@ func runnerEnv(dir string) map[string]string {
 		env["PATH"] = prepend(os.Getenv("PATH"), filepath.Join(dir, "bin"))
 	}
 	if filepath.Base(dir) == "files" {
-		if _, err := os.Stat(filepath.Join(dir, "lib/x86_64-linux-gnu")); err == nil {
-			libs := []string{filepath.Join(dir, "lib/x86_64-linux-gnu"), filepath.Join(dir, "lib/i386-linux-gnu")}
-			if runtime.GOARCH == "arm64" {
-				libs = append([]string{filepath.Join(dir, "lib/aarch64-linux-gnu")}, libs...)
-			}
+		if libs := protonLibDirs(dir, runtime.GOARCH); len(libs) > 0 {
 			// Wine restores it for host programs it starts (xdg-open).
 			env["ORIG_LD_LIBRARY_PATH"] = os.Getenv("LD_LIBRARY_PATH")
 			env["LD_LIBRARY_PATH"] = prepend(os.Getenv("LD_LIBRARY_PATH"), libs...)
@@ -139,6 +135,24 @@ func runnerEnv(dir string) map[string]string {
 		return nil
 	}
 	return env
+}
+
+// Proton's ARM64 builds may have only the native library directory, or
+// carry x86 libraries alongside it for emulation.
+func protonLibDirs(dir, arch string) []string {
+	x86 := filepath.Join(dir, "lib/x86_64-linux-gnu")
+	libs := []string{x86, filepath.Join(dir, "lib/i386-linux-gnu")}
+	if arch == "arm64" {
+		arm := filepath.Join(dir, "lib/aarch64-linux-gnu")
+		libs = append([]string{arm}, libs...)
+		if _, err := os.Stat(arm); err == nil {
+			return libs
+		}
+	}
+	if _, err := os.Stat(x86); err == nil {
+		return libs
+	}
+	return nil
 }
 
 func prepend(list string, dirs ...string) string {
@@ -164,12 +178,15 @@ func kindOf(dir string) string {
 		}
 	}
 	if legacy == "" {
-		for _, p := range []string{"lib/wine/i386-windows", "lib/x86_64-linux-gnu/wine/i386-windows", "lib64/wine/i386-windows"} {
+		for _, p := range []string{"lib/wine/i386-windows", "lib/x86_64-linux-gnu/wine/i386-windows", "lib/aarch64-linux-gnu/wine/i386-windows", "lib64/wine/i386-windows"} {
 			if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
 				return "wow64"
 			}
 		}
 		if m, _ := filepath.Glob(filepath.Join(dir, "lib*/wine/*-unix")); len(m) > 0 {
+			return "win64"
+		}
+		if m, _ := filepath.Glob(filepath.Join(dir, "lib/aarch64-linux-gnu/wine/*-unix")); len(m) > 0 {
 			return "win64"
 		}
 		return "wow64" // a layout not known here: as before
@@ -189,18 +206,28 @@ var (
 	switchCache = map[string]bool{} // by ntdll path and mtime
 )
 
+// nativeNTDLL looks for the native side first, then the other 64-bit
+// layout (for runners that carry a non-native build).
+func nativeNTDLL(dir string) (string, os.FileInfo) {
+	arches := []string{"x86_64", "aarch64"}
+	if runtime.GOARCH == "arm64" {
+		arches[0], arches[1] = arches[1], arches[0]
+	}
+	for _, arch := range arches {
+		for _, lib := range []string{"lib/wine", "lib64/wine", "lib/" + arch + "-linux-gnu/wine"} {
+			p := filepath.Join(dir, lib, arch+"-unix", "ntdll.so")
+			if fi, err := os.Stat(p); err == nil {
+				return p, fi
+			}
+		}
+	}
+	return "", nil
+}
+
 // wow64Switch tells whether the runner's 64-bit ntdll takes WINEARCH=wow64.
 // The answer is cached: the file is several MB and Infos asks often.
 func wow64Switch(dir string) bool {
-	var ntdll string
-	var fi os.FileInfo
-	for _, p := range []string{"lib/wine/x86_64-unix/ntdll.so", "lib64/wine/x86_64-unix/ntdll.so", "lib/x86_64-linux-gnu/wine/x86_64-unix/ntdll.so"} {
-		var err error
-		if fi, err = os.Stat(filepath.Join(dir, p)); err == nil {
-			ntdll = filepath.Join(dir, p)
-			break
-		}
-	}
+	ntdll, fi := nativeNTDLL(dir)
 	if ntdll == "" {
 		return false
 	}

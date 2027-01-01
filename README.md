@@ -48,7 +48,8 @@ vendor's installer, and cellar builds and maintains each user's prefix from it.
   (`cellar config <prefix> patched=ntdll,kernelbase`), and runs with them in place
   of its runner's; the runner itself and other prefixes are not touched. For
   upstream Wine only (`org.winehq.Wine`, `kron4ek-wow64`); one the library does
-  not have for its version is left out, and `plan` says so.
+  not have for its version is left out, and `plan` says so. Native aarch64
+  Wine is not supported by the DLL patch overlay yet.
 - **Fonts**: core and CJK font sets copied into the prefix and wired up with
   font links and substitutes, so CJK text renders without manual registry work.
   The real Microsoft YaHei and SimSun, if you have them, are added in Settings →

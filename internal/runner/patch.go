@@ -301,6 +301,9 @@ func unpackPatches(archive, dir string) ([]string, error) {
 // patchable gives the Wine version patched DLLs have to be for, or why the
 // runner takes none.
 func (r *Runner) patchable() (string, error) {
+	if ntdll, _ := nativeNTDLL(r.Dir); filepath.Base(filepath.Dir(ntdll)) == "aarch64-unix" {
+		return "", errors.New("patched DLLs are not supported for native aarch64 Wine")
+	}
 	upstream := flatpakWine(r.Dir) || r.Dir == "/app"
 	if s, err := source(sourceOf(r.Name)); err == nil && s.Upstream {
 		upstream = true
