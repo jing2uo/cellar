@@ -21,7 +21,14 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-26.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     container: docker.io/library/debian:sid
     steps:
       - name: Install build dependencies
@@ -51,8 +58,8 @@ jobs:
       - name: Embedded tools
         run: |
           make tools
-          test -s internal/tools/bin/amd64/7zz.gz
-          test -s internal/tools/bin/amd64/cabextract.gz
+          test -s internal/tools/bin/$(go env GOARCH)/7zz.gz
+          test -s internal/tools/bin/$(go env GOARCH)/cabextract.gz
 
       - name: Test
         run: make test
@@ -66,7 +73,7 @@ jobs:
       - name: Progress window helper
         run: |
           make helper
-          test -s internal/dialog/bin/amd64/cellar-dialog.gz
+          test -s internal/dialog/bin/$(go env GOARCH)/cellar-dialog.gz
 
       - name: Build GUI
         run: |
@@ -77,13 +84,14 @@ jobs:
         run: |
           # nfpm may want a newer Go than go.mod: let this install fetch it.
           GOTOOLCHAIN=auto go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.0
+          export GOARCH=$(go env GOARCH)
           for p in deb rpm archlinux; do
             "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p "$p" -t dist/
           done
 
       - uses: actions/upload-artifact@v7
         with:
-          name: cellar-linux-x86_64
+          name: cellar-linux-${{ matrix.arch }}
           path: |
             dist/cellar
             dist/cellar-cli

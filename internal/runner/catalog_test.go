@@ -446,7 +446,7 @@ func TestKindOf(t *testing.T) {
 	// A Proton build gets its own libraries and D3D12 DLLs.
 	pr := mk("files/bin/wine", "files/lib/x86_64-linux-gnu/libavcodec.so", "files/lib/vkd3d/x.dll")
 	env := runnerEnv(filepath.Join(pr, "files"))
-	if !strings.HasPrefix(env["LD_LIBRARY_PATH"], filepath.Join(pr, "files/lib/x86_64-linux-gnu")) ||
+	if !strings.HasPrefix(env["LD_LIBRARY_PATH"], filepath.Join(pr, "files/lib", flatpakArch()+"-linux-gnu")) ||
 		!strings.HasPrefix(env["WINEDLLPATH"], filepath.Join(pr, "files/lib/vkd3d")) {
 		t.Errorf("proton env: %v", env)
 	}

@@ -156,6 +156,9 @@ func TestPatched(t *testing.T) {
 
 func TestPatchable(t *testing.T) {
 	t.Setenv("CELLAR_HOME", t.TempDir())
+	old := Sources
+	defer func() { Sources = old }()
+	Sources = mustSources(catalogTOML, "amd64", false)
 	for _, c := range []struct {
 		name, version string
 		ok            bool
